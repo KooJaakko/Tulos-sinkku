@@ -1,0 +1,3444 @@
+<!doctype html>
+<html lang="fi">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Tennis Single — päivän single-panostuslaskuri (Bo3)</title>
+<meta name="color-scheme" content="light" />
+<meta name="description" content="Tennis Single - offline single-bet staking calculator: one best-price per market, underdog flat stakes, favourite set-score ladders, an all-rows dutching solver, Bo3 settlement matrix, per-row Osuma / Huti / Avoin verdicts, localStorage + copy/paste sync." />
+<style>
+  /* ===== 1. PALETTE (the shared Nelikko / Excel workbook tokens) ========= */
+  :root {
+    --navy: #1F3864; --slate: #2F5597; --mist: #D9E2F3; --paper: #F2F5FA; --live: #FFF9E6;
+    --bundleA: #DDEBF7; --bundleB: #FCE4D6; --grid: #BFBFBF; --gridStrong: #8496B0;
+    --white: #FFFFFF; --ink: #1F1F1F; --deadFill: #EDEDED; --deadFont: #8C8C8C;
+    --winFill: #C6EFCE; --winFont: #006100; --warn: #BF9000; --bad: #9C0006; --badFill: #FFC7CE;
+    --mono: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+    --radius: 10px; --tap: 44px;
+    --shadow: 0 1px 2px rgba(31,56,100,.10), 0 8px 24px -18px rgba(31,56,100,.55);
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  html, body { margin: 0; padding: 0; max-width: 100%; }
+  body {
+    font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+    color: var(--ink); background: var(--paper);
+  }
+  h1, h2, h3, p { margin: 0; }
+  button, input, select, textarea { font-family: inherit; }
+  :focus-visible { outline: 3px solid var(--warn); outline-offset: 2px; }
+
+  /* ===== 2. HEADER (brand + tools + the day summary strip) =============== */
+  header.top {
+    position: sticky; top: 0; z-index: 40;
+    display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; justify-content: space-between;
+    background: var(--navy); color: var(--white); padding: 8px 12px;
+    box-shadow: 0 2px 8px rgba(31,56,100,.30);
+  }
+  .brand { display: flex; gap: 10px; align-items: center; min-width: 0; }
+  .logo {
+    display: grid; place-items: center; width: 34px; height: 34px; flex: 0 0 34px;
+    border-radius: 9px; background: var(--white); color: var(--navy);
+    font-weight: 800; font-size: 13px; letter-spacing: .02em;
+  }
+  .brand h1 { font-size: 15px; line-height: 1.15; letter-spacing: .01em; }
+  .brand .sub { font-size: 10.5px; opacity: .78; letter-spacing: .04em; text-transform: uppercase; }
+  /* every header action WRAPS, so six buttons still fit a 320 px phone */
+  .tools { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; min-width: 0; max-width: 100%; }
+  .btn {
+    background: var(--slate); color: var(--white); border: 1px solid transparent;
+    border-radius: 8px; padding: 8px 12px; font-size: 13px; cursor: pointer;
+    min-height: 36px; white-space: nowrap; max-width: 100%;
+  }
+  .btn:hover { filter: brightness(1.08); }
+  .btn.ghost { background: rgba(255,255,255,.12); border-color: rgba(255,255,255,.30); }
+  .btn.small { padding: 6px 9px; font-size: 11.5px; min-height: 30px; }
+  .btn.dark { background: var(--mist); color: var(--navy); border-color: var(--gridStrong); }
+  .btn:disabled { opacity: .45; cursor: default; }
+  .timing {
+    font: 11.5px var(--mono); background: rgba(255,255,255,.14); padding: 5px 8px;
+    border-radius: 6px; white-space: nowrap;
+  }
+  /* ---- the day summary strip: four KPI chips under the actions ------- */
+  .sumbar {
+    display: grid; gap: 5px; flex: 1 1 100%; min-width: 0;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .sumbar .kpi {
+    min-width: 0; background: rgba(255,255,255,.10); border: 1px solid rgba(255,255,255,.22);
+    border-left: 3px solid var(--mist); border-radius: 8px; padding: 3px 7px;
+  }
+  .sumbar .kpi b {
+    display: block; font-size: 8.5px; font-weight: 700; letter-spacing: .07em;
+    text-transform: uppercase; opacity: .82; white-space: nowrap; overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .sumbar .kpi span {
+    display: block; font: 700 14px/1.25 var(--mono); color: var(--white);
+    overflow-wrap: anywhere;
+  }
+  .sumbar .kpi small {
+    display: block; font: 600 10px var(--mono); color: var(--mist);
+    overflow-wrap: anywhere;
+  }
+  .sumbar .kpi.win { border-left-color: var(--winFill); }
+  .sumbar .kpi.bad { border-left-color: var(--badFill); }
+  .sumbar .kpi.realized { border-left-color: var(--warn); background: rgba(255,255,255,.16); }
+  .sumbar .kpi.realized.green { border-left-color: var(--winFill); }
+  .sumbar .kpi.realized.red { border-left-color: var(--badFill); }
+  @media (min-width: 560px) {
+    .sumbar { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  }
+  @media (min-width: 901px) {
+    .sumbar { grid-template-columns: repeat(5, minmax(0, 1fr)); flex: 1 1 560px; }
+  }
+
+  /* ===== 3. LAYOUT ====================================================== */
+  main {
+    display: grid; gap: 12px; padding: 12px; max-width: 1760px; margin: 0 auto;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .panel {
+    background: var(--white); border: 1px solid var(--grid); border-radius: var(--radius);
+    overflow: hidden; box-shadow: var(--shadow); min-width: 0;
+  }
+  .panel > h2 {
+    display: flex; flex-wrap: wrap; gap: 3px 10px; align-items: baseline; justify-content: space-between;
+    padding: 9px 12px; background: var(--slate); color: var(--white);
+    font-size: 12px; letter-spacing: .07em; text-transform: uppercase;
+  }
+  .panel > h2 small {
+    font-size: 10.5px; font-weight: 400; letter-spacing: .02em; opacity: .88;
+    text-transform: none; overflow-wrap: anywhere;
+  }
+  .panel .body { padding: 10px 12px; min-width: 0; }
+  .hint {
+    font-size: 11px; color: var(--slate); line-height: 1.55; overflow-wrap: anywhere;
+  }
+  footer.foot {
+    padding: 10px 14px 26px; font: 11.5px var(--mono); color: var(--slate);
+    display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center;
+  }
+  footer.foot b { color: var(--navy); }
+  footer.foot .ok { color: var(--winFont); }
+  footer.foot .bad { color: var(--bad); }
+
+  /* ===== 4. THE MATCH GRID (1 column on a phone, 2-4 on wider screens) === */
+  .matches { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); }
+  @media (min-width: 640px)  { .matches { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (min-width: 1100px) { .matches { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+  @media (min-width: 1500px) { .matches { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+
+  /* the quick fixture chips that sit inside the panel header */
+  .presets { display: flex; flex-wrap: wrap; gap: 4px; }
+  .presets button {
+    font: 700 9.5px var(--mono); letter-spacing: .04em; padding: 3px 8px; min-height: 24px;
+    border: 1px solid rgba(255,255,255,.42); border-radius: 999px;
+    background: rgba(255,255,255,.14); color: var(--white); cursor: pointer;
+    max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .presets button:hover { background: rgba(255,255,255,.28); }
+
+  /* ===== 5. THE MATCH CARD ============================================== */
+  .card {
+    display: grid; gap: 6px; min-width: 0; background: var(--white);
+    border: 1px solid var(--gridStrong); border-radius: 9px; padding: 7px 8px 6px;
+    box-shadow: 0 1px 2px rgba(31,56,100,.08);
+  }
+  .card-h { display: flex; gap: 5px; align-items: center; min-width: 0; }
+  .card-t {
+    flex: 1 1 auto; min-width: 0; width: 100%;
+    font: 700 13px var(--mono); color: var(--navy);
+    background: var(--mist); border: 1px solid var(--gridStrong);
+    border-radius: 7px; padding: 6px 8px; min-height: 34px; text-overflow: ellipsis;
+  }
+  .card-t::placeholder { color: var(--slate); opacity: .55; font-style: italic; font-weight: 400; }
+  .card-t:focus { background: var(--live); }
+  .card-x { display: flex; gap: 3px; flex: 0 0 auto; }
+  .xbtn {
+    width: 30px; min-height: 32px; display: grid; place-items: center;
+    background: var(--paper); color: var(--slate); cursor: pointer;
+    border: 1px solid var(--gridStrong); border-radius: 7px; font-size: 13px; padding: 0;
+  }
+  .xbtn:hover { background: var(--mist); color: var(--navy); }
+  .xbtn:disabled { opacity: .4; cursor: default; }
+  .card-cap { display: flex; gap: 6px; align-items: baseline; min-width: 0; }
+  .cap-k {
+    font: 700 8.5px var(--mono); letter-spacing: .07em; text-transform: uppercase;
+    color: var(--slate); flex: 0 0 auto;
+  }
+  .cap-v {
+    font: 700 11px var(--mono); color: var(--navy); min-width: 0;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .card-s { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+  /* the two segmented groups (target player / play style) share one row */
+  .seg { display: flex; gap: 3px; flex: 1 1 118px; min-width: 0; }
+  .seg button {
+    flex: 1 1 0; min-width: 0; min-height: 30px; padding: 5px 4px; cursor: pointer;
+    font: 700 11px var(--mono); letter-spacing: .01em;
+    background: var(--white); color: var(--slate);
+    border: 1px solid var(--gridStrong); border-radius: 7px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .seg button[aria-pressed="true"] { background: var(--navy); color: var(--white); border-color: var(--navy); }
+  .seg button:hover { filter: brightness(1.05); }
+  .card-b { display: grid; gap: 5px; grid-template-columns: minmax(0, 1fr); min-width: 0; }
+  .fld { display: grid; gap: 2px; min-width: 0; }
+  .fld span {
+    font: 700 8.5px var(--mono); letter-spacing: .06em; text-transform: uppercase;
+    color: var(--slate); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .fld input {
+    width: 100%; min-width: 0; min-height: 32px; padding: 5px 7px;
+    font: 700 13px var(--mono); color: var(--ink);
+    background: var(--live); border: 1px solid var(--gridStrong); border-radius: 7px;
+  }
+  .extra {
+    grid-column: 1 / -1; min-height: 30px; cursor: pointer; padding: 5px 8px;
+    font: 700 10.5px var(--mono); letter-spacing: .03em;
+    background: var(--paper); color: var(--slate);
+    border: 1px dashed var(--gridStrong); border-radius: 7px;
+  }
+  .extra[aria-pressed="true"] { background: var(--mist); color: var(--navy); border-style: solid; }
+  /* the stake-mode selector gets its own full-width row */
+  .seg-wide { flex: 1 1 100%; }
+  .seg-wide button { font-size: 10.5px; }
+  /* the dutching readout + its warning tint */
+  .planline {
+    font: 700 9.5px/1.45 var(--mono); color: var(--slate);
+    background: var(--mist); border: 1px dashed var(--gridStrong); border-radius: 6px;
+    padding: 4px 6px; overflow-wrap: anywhere; min-width: 0;
+  }
+  .planline b { color: var(--navy); }
+  .planline[hidden] { display: none; }
+  .planline.warn { background: var(--live); border-color: var(--warn); border-style: solid; color: var(--warn); }
+  .planline.warn b { color: var(--warn); }
+  .planline.bad { background: var(--badFill); border-color: var(--bad); border-style: solid; color: var(--bad); }
+  .planline.bad b { color: var(--bad); }
+
+  /* ===== 6. MARKET ROWS (label | one best price | stake | Pelattu) ====== */
+  /* a FIXED five-column grid: the label never squeezes the two inputs, and
+   * the two inputs never push the card wider than its own grid cell */
+  .mkt { display: grid; gap: 2px 4px; min-width: 0; }
+  .mk {
+    display: grid; min-width: 0; align-items: center;
+    grid-template-columns: minmax(0, 1fr) 4.1rem 4.1rem 2rem 1.6rem 1.7rem;
+    gap: 4px;
+  }
+  .mk.off { display: none; }
+  .mk-h { gap: 4px; padding-bottom: 1px; }
+  .mk-h span {
+    font: 700 7.5px var(--mono); letter-spacing: .05em; text-transform: uppercase;
+    color: var(--slate); text-align: center; min-width: 0;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .mk-h span.mk-l { text-align: left; }
+  .mk-l { display: flex; gap: 3px; align-items: baseline; min-width: 0; }
+  .mk-n {
+    font: 700 11px var(--mono); color: var(--navy); min-width: 0;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .mk-tag {
+    flex: 0 0 auto; font: 700 7.5px var(--mono); font-style: normal;
+    letter-spacing: .02em; color: var(--slate); background: var(--mist);
+    border-radius: 4px; padding: 1px 3px;
+  }
+  .mk-o, .mk-s {
+    width: 100%; min-width: 0; min-height: 30px; padding: 4px 2px;
+    font: 700 12.5px var(--mono); text-align: center; color: var(--ink);
+    border: 1px solid var(--grid); border-radius: 5px; background: var(--live);
+  }
+  .mk-o::placeholder, .mk-s::placeholder { color: var(--slate); opacity: .45; font-weight: 400; }
+  .mk-o.dead { background: var(--deadFill); color: var(--deadFont); font-style: italic; }
+  /* a hand-typed stake is flagged, so it is never mistaken for a computed one */
+  .mk-s.manual { background: var(--bundleB); border-color: var(--warn); }
+  .mk-p { display: grid; place-items: center; cursor: pointer; }
+  .mk-p input { width: 17px; height: 17px; accent-color: var(--winFont); cursor: pointer; margin: 0; }
+  .mk-r {
+    width: 1.6rem; min-width: 0; min-height: 26px; padding: 0; cursor: pointer;
+    display: grid; place-items: center; font-size: 11px;
+    background: var(--paper); color: var(--slate);
+    border: 1px solid var(--grid); border-radius: 5px;
+  }
+  .mk-r:hover { background: var(--mist); color: var(--navy); }
+  .mk-r:disabled { opacity: .3; cursor: default; }
+  /* the per-row verdict: Avoin (-) -> Osuma (green tick) -> Huti (red cross) */
+  .mk-res {
+    width: 100%; min-width: 0; min-height: 26px; padding: 0; cursor: pointer;
+    display: grid; place-items: center; font: 700 11px/1 var(--mono);
+    background: var(--paper); color: var(--slate);
+    border: 1px solid var(--grid); border-radius: 5px;
+  }
+  .mk-res:hover { background: var(--mist); color: var(--navy); }
+  .mk-res.hit {
+    background: var(--winFill); border-color: var(--winFont); color: var(--winFont);
+  }
+  .mk-res.miss {
+    background: var(--badFill); border-color: var(--bad); color: var(--bad);
+  }
+  /* a settled row keeps its figure but greys the losing side out */
+  .mk.miss .mk-o { opacity: .55; }
+
+  /* ===== 7. THE Bo3 SETTLEMENT MATRIX =================================== */
+  .res-h { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; justify-content: space-between; }
+  .res-h span {
+    font: 700 8.5px var(--mono); letter-spacing: .07em; text-transform: uppercase;
+    color: var(--slate);
+  }
+  .res-h em { font-style: normal; font: 700 9px var(--mono); color: var(--warn); }
+  .res { display: grid; gap: 4px; min-width: 0; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  @media (min-width: 560px) { .res { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+  /* a settlement box is a BUTTON: clicking it marks the realised scoreline */
+  .res-box {
+    display: block; width: 100%; min-width: 0; text-align: left; cursor: pointer;
+    padding: 3px 6px; background: var(--paper); color: var(--ink);
+    font: inherit; -webkit-appearance: none; appearance: none;
+    border: 1px solid var(--gridStrong); border-left: 4px solid var(--slate); border-radius: 7px;
+  }
+  .res-box:hover { filter: brightness(.97); }
+  .res-box b {
+    display: block; font: 700 9px var(--mono); letter-spacing: .05em;
+    color: var(--slate); overflow: hidden;
+  }
+  .res-box span {
+    display: block; font: 700 13px/1.2 var(--mono); color: var(--navy);
+    overflow-wrap: anywhere;
+  }
+  .res-box small {
+    display: block; font: 600 9px var(--mono); color: var(--slate);
+    overflow-wrap: anywhere;
+  }
+  .res-box.win { background: var(--winFill); border-left-color: var(--winFont); }
+  .res-box.win span, .res-box.win small { color: var(--winFont); }
+  .res-box.zero { background: var(--live); border-left-color: var(--warn); }
+  .res-box.zero span { color: var(--warn); }
+  .res-box.bad { background: var(--badFill); border-left-color: var(--bad); }
+  .res-box.bad span { color: var(--bad); }
+  /* the OSUMA / HUTI tag only appears on the box that was marked */
+  .res-box .res-tag {
+    display: none; float: right; font-style: normal; font-size: 7.5px; letter-spacing: .06em;
+    border-radius: 4px; padding: 1px 4px; background: var(--winFont); color: var(--white);
+  }
+  .res-box.sel { outline: 2px solid var(--navy); outline-offset: -2px; }
+  .res-box.sel .res-tag { display: inline-block; }
+  .res-box.sel.is-huti .res-tag { background: var(--bad); }
+  /* the realised result line of one card */
+  .card-real {
+    display: grid; gap: 1px; min-width: 0; overflow-wrap: anywhere;
+    font: 700 10px/1.4 var(--mono); color: var(--slate);
+    border-top: 1px dashed var(--grid); padding-top: 4px;
+  }
+  .card-real b { color: var(--navy); }
+  .card-real.is-win, .card-real.is-win b { color: var(--winFont); }
+  .card-real.is-bad, .card-real.is-bad b { color: var(--bad); }
+  .card-real .real-sub { font-weight: 600; font-size: 9px; opacity: .9; }
+  .card-real[hidden] { display: none; }
+  .card-f {
+    display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline;
+    font: 700 10px var(--mono); color: var(--slate); min-width: 0;
+  }
+  .card-f b { color: var(--navy); }
+
+  /* ===== 8. MODALS (copy / paste state + the odds ladders) ============== */
+  .modal {
+    position: fixed; inset: 0; z-index: 90; background: rgba(15,25,45,.55);
+    display: grid; place-items: center; padding: 12px;
+  }
+  .modal[hidden] { display: none; }
+  .modal-card {
+    width: min(680px, 100%); max-height: 90vh; overflow: auto; background: var(--white);
+    border-radius: 12px; border: 1px solid var(--gridStrong);
+    box-shadow: 0 24px 60px -20px rgba(0,0,0,.6);
+  }
+  .modal-card h2 {
+    display: flex; justify-content: space-between; align-items: center; gap: 10px;
+    background: var(--navy); color: var(--white); padding: 10px 12px;
+    font-size: 12px; letter-spacing: .07em; text-transform: uppercase;
+  }
+  .modal-card h2 button {
+    background: none; border: 0; color: var(--white); font-size: 22px;
+    line-height: 1; cursor: pointer;
+  }
+  .modal-body { padding: 12px; display: grid; gap: 10px; min-width: 0; }
+  .modal-body h3 {
+    font: 700 10px var(--mono); letter-spacing: .07em; text-transform: uppercase;
+    color: var(--slate);
+  }
+  .modal-body .seg { flex: 1 1 auto; }
+  .modal-body .seg button { min-height: 36px; font-size: 11px; }
+  .modal textarea {
+    width: 100%; min-width: 0; min-height: 140px; resize: vertical; padding: 10px;
+    font: 11.5px/1.5 var(--mono); border: 1px solid var(--gridStrong); border-radius: 8px;
+    background: var(--paper); color: var(--ink); word-break: break-all;
+  }
+  .modal-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .modal-actions .btn { background: var(--slate); color: var(--white); }
+  .modal-actions .btn.dark { background: var(--mist); color: var(--navy); }
+  .modal-msg { font: 11.5px var(--mono); color: var(--slate); min-height: 18px; overflow-wrap: anywhere; }
+  .modal-msg.ok { color: var(--winFont); }
+  .modal-msg.bad { color: var(--bad); }
+  .setgrid { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); }
+  .bands { display: grid; gap: 5px; }
+  .band { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; align-items: center; }
+  .band input {
+    width: 100%; min-width: 0; min-height: 32px; padding: 4px 6px;
+    font: 700 12.5px var(--mono); text-align: center;
+    border: 1px solid var(--gridStrong); border-radius: 6px; background: var(--live);
+  }
+  .band-h span {
+    font: 700 8.5px var(--mono); letter-spacing: .05em; text-transform: uppercase;
+    color: var(--slate); text-align: center;
+  }
+
+  /* ===== 9. SELF-TEST PANEL ============================================= */
+  #selftestOut {
+    margin: 0; max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere;
+    font: 11px/1.5 var(--mono); color: var(--ink);
+  }
+
+  /* ===== 10. TOUCH / RESPONSIVE ========================================= */
+  @media (max-width: 720px) {
+    /* a phone header wraps into several rows: let it scroll away instead of
+     * eating two thirds of a 320 px screen */
+    header.top { position: static; padding: 7px 9px; gap: 5px; }
+    .brand .sub { display: none; }
+    .btn { padding: 7px 9px; font-size: 12px; min-height: 32px; }
+    main { padding: 8px; gap: 8px; }
+    .matches { gap: 8px; }
+    /* bigger touch targets: the two inputs grow, the label column keeps the
+     * remaining ~42 px so "Voitto" / "O2.5" still read in full (the per-row HA
+     * tag is dropped on a phone - the card caption already names the target) */
+    .mk { grid-template-columns: minmax(0, 1fr) 3rem 3rem 1.9rem 1.9rem 1.9rem; }
+    .mk-tag { display: none; }
+    .mk-o, .mk-s { min-height: var(--tap); font-size: 13px; }
+    .mk-p input { width: 22px; height: 22px; }
+    .mk-r { width: auto; min-height: 40px; }
+    .mk-res { min-height: 40px; font-size: 13px; }
+    .card-t { min-height: 40px; }
+    .xbtn { width: 36px; min-height: 40px; }
+    .seg button { min-height: 36px; }
+    .fld input { min-height: 38px; }
+    .extra { min-height: 36px; }
+    .panel > h2 { padding: 8px 10px; }
+    .panel .body { padding: 8px 10px; }
+  }
+  @media (pointer: coarse) {
+    .mk-o, .mk-s { min-height: var(--tap); }
+    .mk-p input { width: 22px; height: 22px; }
+    .mk-r { min-height: 38px; }
+    .mk-res { min-height: 38px; }
+  }
+  @media print {
+    header.top, .tools { display: none; }
+  }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <span class="logo">S</span>
+    <div>
+      <h1>Tennis Single</h1>
+      <p class="sub">1 kerroin / markkina &middot; Bo3</p>
+    </div>
+  </div>
+  <div class="tools">
+    <button class="btn" id="btnAddMatch" type="button" title="Lisää uusi ottelukortti">&#43; Lisää ottelu</button>
+    <button class="btn ghost" id="btnClearPlaced" type="button" title="Nollaa kaikki Pelattu-rastit">Tyhjennä pelatut</button>
+    <button class="btn ghost" id="btnSettings" type="button" title="Kerroinportaat, pyöristys ja oletuspanos">Asetukset</button>
+    <button class="btn ghost" id="btnCopy" type="button" title="Kopioi koko tila Base64 / JSON -muodossa">&#10697; Copy</button>
+    <button class="btn ghost" id="btnPaste" type="button" title="Liitä tila toisesta laitteesta">&#8681; Paste State</button>
+    <button class="btn" id="btnSelfTest" type="button">Self-test</button>
+  </div>
+  <div class="sumbar" id="sumbar" role="group" aria-label="Päivän yhteenveto">
+    <div class="kpi"><b>Kokonaispanos</b><span id="kpiStake">0.00 &euro;</span><small id="kpiStakeSub">0 riviä</small></div>
+    <div class="kpi"><b>Pelatut vedot</b><span id="kpiPlaced">0 / 0</span><small id="kpiPlacedEur">0.00 &euro;</small></div>
+    <div class="kpi win"><b>Potentiaalinen netto</b><span id="kpiBest">0.00 &euro;</span><small>paras tapaus</small></div>
+    <div class="kpi bad"><b>Heikoin netto</b><span id="kpiWorst">0.00 &euro;</span><small>huonoin tapaus</small></div>
+    <div class="kpi realized" id="kpiRealizedKpi"><b>Toteutunut netto</b><span id="kpiRealized">0.00 &euro;</span><small id="kpiRealizedSub">0/0 kuitattu</small></div>
+  </div>
+</header>
+
+<main>
+  <section class="panel" id="pMatches">
+    <h2>Päivän ottelut <small id="matchCount">—</small>
+      <span class="presets" id="presets" role="group" aria-label="Pikamallit"></span>
+    </h2>
+    <div class="body">
+      <div class="matches" id="matches"></div>
+      <p class="hint" style="margin-top:8px">Yksi kerroin per markkina: hae paras hinta itse ja syötä vain se.
+        <b>Altavastaaja</b> = tasapanos jokaiselle markkinalle. <b>Suosikki</b> = Voitto 100 %,
+        2-0 / 2-1 kerroinportaiden mukaan (Asetukset). <b>Optimaalinen (Dutching)</b> jakaa
+        Kokonaispanoksen <b>kaikille syötetyille riveille</b> (Voitto + erätulokset tasatuotolla).
+        Rivin oikean reunan <b>&#10003; / &#10005;</b> kuittaa juuri sen vedon (<b>&#8211;</b> = avoin),
+        jolloin kortin <b>Toteutunut</b>-rivi ja yläpalkin netto päivittyvät. Rivi &rarr;
+        <b>0.00 &euro;</b> nollaa panoksen, <b>&#8634;</b> palauttaa automaattipanoksen.</p>
+    </div>
+  </section>
+
+  <section class="panel" id="pTest">
+    <h2>Self-test <small>panoslaskenta &middot; kerroinportaat &middot; dutching &middot; tulosmatriisi &middot; Osuma/Huti-rivit &middot; Base64/JSON-tila</small></h2>
+    <div class="body"><pre id="selftestOut">not run yet - press Self-test</pre></div>
+  </section>
+</main>
+
+<footer class="foot">
+  <span id="status">ready</span>
+  <span id="dayLine">PANOS 0.00 &euro; &middot; PELATTU 0.00 &euro;</span>
+  <span id="probeLine"></span>
+</footer>
+
+<div class="modal" id="syncModal" hidden role="dialog" aria-modal="true" aria-labelledby="syncTitle">
+  <div class="modal-card">
+    <h2 id="syncTitle">Tilan siirto laitteesta toiseen <button type="button" id="btnSyncClose" aria-label="Sulje">&times;</button></h2>
+    <div class="modal-body">
+      <div class="seg" id="syncSeg">
+        <button type="button" data-format="b64" aria-pressed="true">BASE64 (KOMPAKTI)</button>
+        <button type="button" data-format="json" aria-pressed="false">JSON (LUETTAVA)</button>
+      </div>
+      <textarea id="syncText" spellcheck="false" autocapitalize="off" autocorrect="off"
+        placeholder="Paina COPY täyttääksesi tämän laatikon, tai liitä tila toisesta laitteesta ja paina APPLY."></textarea>
+      <div class="modal-actions">
+        <button class="btn" id="btnSyncCopy" type="button">&#10697; COPY STATE</button>
+        <button class="btn" id="btnSyncApply" type="button">&#8681; APPLY PASTE</button>
+        <button class="btn dark" id="btnSyncClose2" type="button">SULJE</button>
+      </div>
+      <p class="modal-msg" id="syncMsg"></p>
+      <p class="hint">Tila kantaa päivän panoksen, kerroinportaat, pyöristyksen sekä jokaisen ottelukortin
+        (nimi, kohdepelaaja, pelitapa, kertoimet, panokset ja <b>Pelattu</b>-rastit). Mitään ei lähetetä
+        palvelimelle &mdash; merkkijono ei poistu laitteiltasi.</p>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="setModal" hidden role="dialog" aria-modal="true" aria-labelledby="setTitle">
+  <div class="modal-card">
+    <h2 id="setTitle">Asetukset &mdash; kerroinportaat <button type="button" id="btnSetClose" aria-label="Sulje">&times;</button></h2>
+    <div class="modal-body">
+      <div class="setgrid">
+        <label class="fld"><span>PYÖRISTYS</span>
+          <select id="setStep">
+            <option value="0.01">0.01 &euro;</option>
+            <option value="0.05">0.05 &euro;</option>
+            <option value="0.10">0.10 &euro;</option>
+          </select>
+        </label>
+        <label class="fld"><span>OLETUSPANOS &euro;</span>
+          <input id="setStake" inputmode="decimal" autocomplete="off" value="1.00" />
+        </label>
+      </div>
+      <h3>2-0 portaat (Suosikki)</h3>
+      <div class="bands" id="bandsM20"></div>
+      <h3>2-1 portaat (Suosikki)</h3>
+      <div class="bands" id="bandsM21"></div>
+      <p class="hint"><b>Voitto</b> panostetaan aina 100 % peruspanoksesta (sääntöpohjainen tapa).
+        Portaan panos = peruspanos &times; %. Yläraja <b>0</b> = ei ylärajaa. Portaan ulkopuolelle
+        jäävä kerroin panostetaan 0.00 &euro;. Oletus: 2-0 50 % (2.00&ndash;2.99), 40 %
+        (3.00&ndash;3.99); 2-1 30 % (&gt; 4.00). <b>Optimaalinen (Dutching)</b> ei käytä portaita:
+        se jakaa Kokonaispanoksen kaikille syötetyille riveille ja tasaa erätulosten tuoton.</p>
+      <div class="modal-actions">
+        <button class="btn" id="btnSetApply" type="button">TALLENNA</button>
+        <button class="btn dark" id="btnSetReset" type="button">PALAUTA OLETUKSET</button>
+        <button class="btn dark" id="btnSetClose2" type="button">SULJE</button>
+      </div>
+      <p class="modal-msg" id="setMsg"></p>
+    </div>
+  </div>
+</div>
+
+<script>
+"use strict";
+/* ============================================================================
+ * TENNIS SINGLE - STANDALONE ENGINE
+ * The single-bet sibling of web/tennis-system-4m.html (Nelikko 4M):
+ *   - ONE best price per market (no bookmaker matrix, no multi-bet slips)
+ *   - two play styles per match card: UNDERDOG (flat) / FAVORITE (ladder)
+ *   - two staking engines: RULES (flat / odds ladder) and OPTIMAL (dutching),
+ *     where the dutching solver funds EVERY priced row and levels the covered
+ *     set-score outcomes
+ *   - a Bo3 settlement matrix from the TARGET PLAYER's point of view, used as a
+ *     one-click pre-fill for the per-row Osuma / Huti / Avoin verdicts
+ *   - localStorage autosave + Base64 / JSON copy-paste state + Self-test
+ * The engine itself never touches the DOM: computeState()/computeMatch() are
+ * pure functions over the state object, so the self-test can pin them.
+ * ========================================================================== */
+
+/* ---- 1. CONSTANTS ------------------------------------------------------- */
+var C = {
+  VERSION: 1,
+  SLATE: 2,                 // blank match cards a fresh state starts with
+  MAX_MATCHES: 24,          // practical cap of the match list
+  ROWS: ["win", "m20", "m21", "m12", "o25"],
+  STEPS: [0.01, 0.05, 0.10],
+  DEF_STAKE: "1.00",
+  DEF_STEP: 0.01,
+  DEF_MODE: "UNDERDOG",
+  DEF_STAKE_MODE: "RULES",
+  DEF_TARGET: 1,
+  MIN_ODDS: 1.01,           // 1.00 is not a bet: it can only return the stake
+  NAME_MAX: 60,
+  BAND_MAX: 100             // a ladder band can never stake more than 100 %
+};
+/* Market labels, always read from the TARGET PLAYER's side. */
+var ROW_LABELS = { win: "Voitto", m20: "2-0", m21: "2-1", m12: "1-2", o25: "O2.5" };
+var ROW_HINTS = {
+  win: "Kohdepelaajan suora voitto (HA1 / HA2)",
+  m20: "Kohdepelaaja voittaa 2-0",
+  m21: "Kohdepelaaja voittaa 2-1",
+  m12: "Kohdepelaaja häviää 1-2 (voittaa erän)",
+  o25: "Ottelussa yli 2.5 erää"
+};
+/* The three headline markets of the FAVORITE style, and the two optional ones
+ * that only count when the card shows them. */
+var FAVORITE_ROWS = ["win", "m20", "m21"];
+var FAVORITE_EXTRA = ["m12", "o25"];
+/* The four settlement boxes, always in the TARGET PLAYER's perspective. */
+var OUTCOMES = [
+  { key: "m20", label: "2-0", hits: ["win", "m20"] },
+  { key: "m21", label: "2-1", hits: ["win", "m21", "o25"] },
+  { key: "m12", label: "1-2", hits: ["m12", "o25"] },
+  { key: "o20", label: "0-2", hits: [] }
+];
+/* The title separator list of parsing "A - B" / "A vs B" / "A v B". */
+var TITLE_SEPARATORS = [" - ", " \u2013 ", " \u2014 ", " vs ", " v ", " VS ", " V ", "-"];
+var STORE_KEY = "tennis-single:v1";
+/* ---- the two staking styles and the four markable scorelines ------------- */
+var STAKE_MODES = ["RULES", "OPTIMAL"];
+/* the scorelines a card can be marked with, in board order */
+var RESULT_KEYS = ["2-0", "2-1", "1-2", "0-2"];
+/* the box key -> the markable scoreline, and back */
+var KEY_TO_RESULT = { m20: "2-0", m21: "2-1", m12: "1-2", o20: "0-2" };
+var RESULT_TO_KEY = { "2-0": "m20", "2-1": "m21", "1-2": "m12", "0-2": "o20" };
+/* The per-row verdict of one single bet: Avoin / Osuma / Huti. "" = Avoin, so an
+ * untouched row costs nothing to store and an old payload reads as Avoin. */
+var MARK_HIT = "O";
+var MARK_MISS = "H";
+
+/* ---- 2. NUMERIC / TEXT HELPERS ------------------------------------------ */
+function isArr(x) { return Object.prototype.toString.call(x) === "[object Array]"; }
+function hasProp(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
+function normStr(x) {
+  return String(x === null || x === undefined ? "" : x);
+}
+function r2(x) {
+  var v = Number(x);
+  if (!isFinite(v)) { return 0; }
+  return Math.round((v + (v >= 0 ? 1e-9 : -1e-9)) * 100) / 100;
+}
+function fixed2(x) {
+  var v = Number(x);
+  return (isFinite(v) ? v : 0).toFixed(2);
+}
+/* "2,10" / "2.10 EUR" / " 2.10 " -> 2.1 ; anything else -> 0 */
+function parseOdd(raw) {
+  if (raw === null || raw === undefined) { return 0; }
+  var text = normStr(raw).replace(/,/g, ".").replace(/[^0-9.]/g, "").trim();
+  if (text === "" || text === ".") { return 0; }
+  var n = Number(text);
+  if (!isFinite(n) || n < 0) { return 0; }
+  return n;
+}
+function parseStake(raw) { return r2(Math.max(0, parseOdd(raw))); }
+function money(x) { return fixed2(x) + " \u20AC"; }
+function signedMoney(x) {
+  var v = r2(x);
+  return (v > 0 ? "+" : "") + fixed2(v) + " \u20AC";
+}
+/* the rounding step is one of 0.01 / 0.05 / 0.10 - anything else is 0.01 */
+function stepNormalize(raw) {
+  var v = parseOdd(raw), i;
+  for (i = 0; i < C.STEPS.length; i++) {
+    if (Math.abs(v - C.STEPS[i]) < 1e-9) { return C.STEPS[i]; }
+  }
+  return C.DEF_STEP;
+}
+function roundStake(x, step) {
+  var s = stepNormalize(step), v = Number(x);
+  if (!isFinite(v) || v <= 0) { return 0; }
+  return r2(Math.round(v / s + 1e-9) * s);
+}
+/* "2-0" -> "0-2", "2-1" -> "1-2": the scoreline from the OTHER player's side */
+function flipScore(label) {
+  var m = /^([0-9])\s*-\s*([0-9])$/.exec(normStr(label).trim());
+  if (!m) { return normStr(label); }
+  return m[2] + "-" + m[1];
+}
+/* "Sinner - Alcaraz" -> { home: "Sinner", away: "Alcaraz" } */
+function splitTitle(title) {
+  var raw = normStr(title).trim(), i, sep, idx;
+  for (i = 0; i < TITLE_SEPARATORS.length; i++) {
+    sep = TITLE_SEPARATORS[i];
+    idx = raw.indexOf(sep);
+    if (idx > 0 && raw.slice(idx + sep.length).trim() !== "") {
+      return { home: raw.slice(0, idx).trim(), away: raw.slice(idx + sep.length).trim(), sep: sep };
+    }
+  }
+  return { home: raw, away: "", sep: "" };
+}
+function targetPlayerName(match) {
+  var parts = splitTitle(match.title);
+  return match.target === 2 ? parts.away : parts.home;
+}
+function haTag(match) { return match.target === 2 ? "HA2" : "HA1"; }
+/* ---- 3. THE STATE MODEL ------------------------------------------------- */
+/* The default FAVORITE ladders: 2-0 pays 50 % at 2.00-2.99 and 40 % at
+ * 3.00-3.99; 2-1 pays 30 % at anything above 4.00. max = 0 means "no upper
+ * bound". Every band is editable in the Asetukset modal and rides along the
+ * copy/paste payload. */
+function defaultLadder() {
+  return {
+    m20: [{ min: 2.00, max: 2.99, pct: 50 }, { min: 3.00, max: 3.99, pct: 40 }],
+    m21: [{ min: 4.01, max: 0, pct: 30 }]
+  };
+}
+function normalizeBand(b) {
+  var min, max, pct;
+  if (isArr(b)) {
+    min = parseOdd(b[0]); max = parseOdd(b[1]); pct = parseOdd(b[2]);
+  } else {
+    min = parseOdd(b && b.min); max = parseOdd(b && b.max); pct = parseOdd(b && b.pct);
+  }
+  return {
+    min: min,
+    max: max,
+    pct: Math.max(0, Math.min(C.BAND_MAX, Math.round(pct)))
+  };
+}
+function normalizeLadder(src) {
+  var out = defaultLadder(), keys = ["m20", "m21"], i, j, list;
+  if (!src || typeof src !== "object") { return out; }
+  for (i = 0; i < keys.length; i++) {
+    list = src[keys[i]];
+    if (!isArr(list)) { continue; }
+    out[keys[i]] = [];
+    for (j = 0; j < list.length; j++) { out[keys[i]].push(normalizeBand(list[j])); }
+  }
+  return out;
+}
+/* The ladder percentage for one odds value; 0 = "outside every band". */
+function ladderPct(ladder, key, odds) {
+  var bands = (ladder && isArr(ladder[key])) ? ladder[key] : [], i, b;
+  if (!(odds > 1)) { return 0; }
+  for (i = 0; i < bands.length; i++) {
+    b = bands[i];
+    if (!(b.pct > 0)) { continue; }
+    if (odds + 1e-9 < b.min) { continue; }
+    if (b.max > 0 && odds - 1e-9 > b.max) { continue; }
+    return Math.min(C.BAND_MAX, b.pct);
+  }
+  return 0;
+}
+function blankRow() { return { odds: "", stake: "", manual: false, placed: false, mark: "" }; }
+function blankMatch(index) {
+  var rows = {}, i;
+  for (i = 0; i < C.ROWS.length; i++) { rows[C.ROWS[i]] = blankRow(); }
+  return {
+    id: "m" + (Number(index) + 1),
+    title: "",
+    target: C.DEF_TARGET,
+    mode: C.DEF_MODE,
+    /* RULES = the odds-ladder / flat stake engine, OPTIMAL = dutching */
+    stakeMode: C.DEF_STAKE_MODE,
+    baseStake: "",
+    /* the OPTIMAL budget; "" inherits the card base stake */
+    totalStake: "",
+    showExtras: false,
+    /* null | "2-0" | "2-1" | "1-2" | "0-2" - the realised scoreline */
+    result: null,
+    rows: rows
+  };
+}
+function blankState() {
+  var matches = [], i;
+  for (i = 0; i < C.SLATE; i++) { matches.push(blankMatch(i)); }
+  return {
+    v: C.VERSION,
+    baseStake: C.DEF_STAKE,
+    step: C.DEF_STEP,
+    ladder: defaultLadder(),
+    matches: matches
+  };
+}
+function stepOf(st) { return stepNormalize(st && st.step); }
+/* A match-level base stake overrides the day default; a blank field inherits. */
+function baseOf(st, match) {
+  var own = normStr(match && match.baseStake).trim();
+  if (own !== "") { return parseStake(own); }
+  return parseStake(st && st.baseStake);
+}
+/* UNDERDOG always shows all five markets. FAVORITE shows the three headline
+ * markets, and 1-2 / O2.5 only when the card has them switched on. */
+function visibleRows(match) {
+  if (match && match.mode === "FAVORITE") {
+    return match.showExtras ? C.ROWS.slice(0) : FAVORITE_ROWS.slice(0);
+  }
+  return C.ROWS.slice(0);
+}
+function isVisible(match, key) { return visibleRows(match).indexOf(key) >= 0; }
+/* ---- 3b. THE OPTIMAL (DUTCHING) SOLVER --------------------------------- */
+/* The stake mode of one card: "RULES" (flat / odds-ladder) or "OPTIMAL". */
+function stakeModeOf(match) {
+  return (match && match.stakeMode === "OPTIMAL") ? "OPTIMAL" : "RULES";
+}
+function outcomeOfKey(key) {
+  var i;
+  for (i = 0; i < OUTCOMES.length; i++) { if (OUTCOMES[i].key === key) { return OUTCOMES[i]; } }
+  return null;
+}
+/* A "shared" row pays on more than one scoreline: Voitto on 2-0 and 2-1, O2.5 on
+ * 2-1 and 1-2. The shared rows are pinned first, then the exact set-score rows
+ * are solved so that every covered scoreline returns the same gross R. */
+function isSharedRow(key) {
+  var i, j, o, n = 0;
+  for (i = 0; i < OUTCOMES.length; i++) {
+    o = OUTCOMES[i];
+    for (j = 0; j < o.hits.length; j++) { if (o.hits[j] === key) { n++; } }
+  }
+  return n > 1;
+}
+/* Every ACTIVE row of one card, in board order: visible AND carrying a playable
+ * price. All of them take part in the split - none is parked at 0.00 EUR. */
+function activeRows(match) {
+  var out = [], rows = visibleRows(match), i, key, odds;
+  for (i = 0; i < rows.length; i++) {
+    key = rows[i];
+    odds = parseOdd(match.rows && match.rows[key] ? match.rows[key].odds : "");
+    if (odds > 1) { out.push({ key: key, label: ROW_LABELS[key], odds: odds, inv: 1 / odds }); }
+  }
+  return out;
+}
+/* Gaussian elimination over the (tiny) equal-return system; null = singular. */
+function solveLinear(A, b) {
+  var n = b.length, M = [], x = [], i, j, k, t, f, sum;
+  if (!n || A.length !== n) { return null; }
+  for (i = 0; i < n; i++) { M.push(A[i].slice(0)); M[i].push(b[i]); }
+  for (i = 0; i < n; i++) {
+    k = i;
+    for (j = i + 1; j < n; j++) { if (Math.abs(M[j][i]) > Math.abs(M[k][i])) { k = j; } }
+    if (Math.abs(M[k][i]) < 1e-12) { return null; }
+    if (k !== i) { t = M[k]; M[k] = M[i]; M[i] = t; }
+    for (j = i + 1; j < n; j++) {
+      f = M[j][i] / M[i][i];
+      if (f === 0) { continue; }
+      for (t = i; t <= n; t++) { M[j][t] -= f * M[i][t]; }
+    }
+  }
+  for (i = n - 1; i >= 0; i--) {
+    sum = M[i][n];
+    for (j = i + 1; j < n; j++) { sum -= M[i][j] * x[j]; }
+    x[i] = sum / M[i][i];
+  }
+  return x;
+}
+/* One row of the levelling system: R(outcome a) - R(outcome b) = 0. */
+function coeffDiff(a, b, legs) {
+  var out = [], i, koef;
+  for (i = 0; i < legs.length; i++) {
+    koef = 0;
+    if (a.hits.indexOf(legs[i].key) >= 0) { koef += legs[i].odds; }
+    if (b.hits.indexOf(legs[i].key) >= 0) { koef -= legs[i].odds; }
+    out.push(koef);
+  }
+  return out;
+}
+/* Pin the shared legs, then solve the set-score legs so that the covered
+ * scorelines return the same gross R while the budget is spent exactly.
+ * `scale` < 1 shrinks the pinned share when the solve turns infeasible, so the
+ * caller can retry instead of zeroing a row. */
+function pinAndSolve(shared, score, budget, mode, step, invSh, invSc, scale) {
+  var pin = {}, fixed = {}, cover = [], A = [], b = [], res = {};
+  var i, j, o, x, pinned = 0, minShare, group, ok = true;
+  if (mode === "FAVORITE" && shared.length === 1 && shared[0].key === "win") {
+    /* the break-even share: a single Voitto bet alone returns the budget */
+    minShare = Math.max(2 * step, 0.1 * budget);
+    pin.win = budget / shared[0].odds;
+    if (budget - pin.win < minShare * score.length) { pin.win = budget / 2; }
+    pin.win = pin.win * scale;
+  } else {
+    /* the shared legs take their inverse-odds share of the budget */
+    group = budget * scale * invSh / (invSh + invSc);
+    for (i = 0; i < shared.length; i++) { pin[shared[i].key] = group * shared[i].inv / invSh; }
+  }
+  for (i = 0; i < OUTCOMES.length; i++) { fixed[OUTCOMES[i].key] = 0; }
+  for (i = 0; i < shared.length; i++) {
+    pinned += pin[shared[i].key];
+    for (j = 0; j < OUTCOMES.length; j++) {
+      o = OUTCOMES[j];
+      if (o.hits.indexOf(shared[i].key) >= 0) { fixed[o.key] += pin[shared[i].key] * shared[i].odds; }
+    }
+  }
+  for (i = 0; i < OUTCOMES.length; i++) {
+    o = OUTCOMES[i];
+    for (j = 0; j < score.length; j++) {
+      if (o.hits.indexOf(score[j].key) >= 0) { cover.push(o); break; }
+    }
+  }
+  if (cover.length !== score.length) { return null; }
+  for (i = 1; i < cover.length; i++) {
+    A.push(coeffDiff(cover[i], cover[0], score));
+    b.push(fixed[cover[0].key] - fixed[cover[i].key]);
+  }
+  A.push([]);
+  for (i = 0; i < score.length; i++) { A[A.length - 1].push(1); }
+  b.push(budget - pinned);
+  x = solveLinear(A, b);
+  if (!x) { return null; }
+  for (i = 0; i < shared.length; i++) { res[shared[i].key] = pin[shared[i].key]; }
+  for (i = 0; i < score.length; i++) {
+    if (!isFinite(x[i]) || !(x[i] > 0)) { ok = false; }
+    res[score[i].key] = x[i];
+  }
+  return ok ? res : null;
+}
+/* The continuous (unrounded) stake targets of the OPTIMAL plan. A degenerate
+ * card (only shared rows, or only set-score rows) falls back to a plain
+ * inverse-odds split, which is always positive and always spends the budget.
+ * Returns { stakes: {key: amount}, kind: "level" | "flat" }. */
+function optimalTargets(act, budget, mode, step) {
+  var out = {}, shared = [], score = [], invAll = 0, invSh = 0, invSc = 0;
+  var i, solved = null, scale = 1;
+  if (!act.length) { return { stakes: out, kind: "none" }; }
+  for (i = 0; i < act.length; i++) {
+    invAll += act[i].inv;
+    if (isSharedRow(act[i].key)) { shared.push(act[i]); invSh += act[i].inv; }
+    else { score.push(act[i]); invSc += act[i].inv; }
+  }
+  if (shared.length && score.length && invSh > 0 && invSc > 0) {
+    while (scale > 0.06 && !solved) {
+      solved = pinAndSolve(shared, score, budget, mode, step, invSh, invSc, scale);
+      if (!solved) { scale = scale / 2; }
+    }
+  }
+  if (solved) { return { stakes: solved, kind: "level" }; }
+  for (i = 0; i < act.length; i++) {
+    out[act[i].key] = invAll > 0 ? budget * act[i].inv / invAll : 0;
+  }
+  return { stakes: out, kind: shared.length && score.length ? "flat" : "plain" };
+}
+/* Largest-remainder tick split with a floor: every row keeps at least one whole
+ * rounding step when the budget can fund them all, so no priced row is parked at
+ * 0.00 EUR while the ticks still add up to the budget exactly. */
+function allocateFloors(targets, ticks, floorEach) {
+  var n = targets.length, alloc = [], free = [], fracs = [];
+  var i, base, left, sum = 0, raw, used = 0, whole;
+  if (!n) { return alloc; }
+  base = floorEach ? 1 : 0;
+  if (ticks < base * n) { base = 0; }
+  for (i = 0; i < n; i++) {
+    alloc.push(base);
+    free.push(Math.max(0, Number(targets[i]) - base));
+    sum += free[i];
+  }
+  left = ticks - base * n;
+  if (left <= 0) { return alloc; }
+  if (!(sum > 0)) { for (i = 0; i < n; i++) { free[i] = 1; } sum = n; }
+  for (i = 0; i < n; i++) {
+    raw = left * free[i] / sum;
+    whole = Math.floor(raw + 1e-9);
+    alloc[i] += whole;
+    used += whole;
+    fracs.push({ i: i, f: raw - whole });
+  }
+  left -= used;
+  fracs.sort(function (a, b) { return (b.f - a.f) || (a.i - b.i); });
+  for (i = 0; i < fracs.length && left > 0; i++) { alloc[fracs[i].i] += 1; left--; }
+  return alloc;
+}
+/* Reads the levelled plan back out of the legs: the gross return of every
+ * covered scoreline, the spread between them, and the profitability verdict.
+ * Only the scorelines that have a dedicated set-score leg can be levelled, so
+ * the "equal R" claim (and its spread) is made over that set only. */
+function finishDutch(plan, match) {
+  var i, j, o, key, sum, basis, levelled = [], all = [], maxOdds = 0, staked = 0, touched, hasLeg;
+  var start = { covered: [], levels: {}, levelled: [] };
+  plan.covered = start.covered;
+  plan.levels = start.levels;
+  plan.levelled = start.levelled;
+  for (i = 0; i < C.ROWS.length; i++) { staked = r2(staked + plan.legs[C.ROWS[i]]); }
+  plan.staked = staked;
+  for (i = 0; i < OUTCOMES.length; i++) {
+    o = OUTCOMES[i];
+    sum = 0;
+    touched = false;
+    hasLeg = false;
+    for (j = 0; j < o.hits.length; j++) {
+      key = o.hits[j];
+      if (!isVisible(match, key) || !(plan.legs[key] > 0)) { continue; }
+      sum = r2(sum + r2(plan.legs[key] * parseOdd(match.rows[key].odds)));
+      touched = true;
+      if (!isSharedRow(key)) { hasLeg = true; }
+    }
+    if (!touched) { continue; }
+    plan.levels[o.key] = sum;
+    plan.covered.push(o.key);
+    all.push(sum);
+    if (hasLeg) { levelled.push(sum); plan.levelled.push(o.key); }
+  }
+  for (i = 0; i < plan.entries.length; i++) {
+    if (plan.entries[i].odds > maxOdds) { maxOdds = plan.entries[i].odds; }
+  }
+  plan.tolerance = r2(2 * plan.step * maxOdds);
+  basis = levelled.length ? levelled : all;
+  if (basis.length) {
+    plan.retMin = Math.min.apply(null, basis);
+    plan.retMax = Math.max.apply(null, basis);
+    plan.ret = r2((plan.retMin + plan.retMax) / 2);
+    plan.spread = r2(plan.retMax - plan.retMin);
+    plan.equal = basis.length < 2 || plan.spread <= plan.tolerance + 1e-9;
+  }
+  plan.net = r2(plan.ret - plan.staked);
+  plan.profitable = plan.net > 0.000001;
+  return plan;
+}
+/* The dutching plan of one card. EVERY active row gets a stake: the shared legs
+ * (Voitto / O2.5) are pinned first - the favourite's Voitto leg covers the whole
+ * budget on its own (S_ml = S_tot / O_ml) or takes a 50 % weighted share when
+ * that price is too short - and the exact set-score rows are then solved so that
+ * 2-0 / 2-1 / 1-2 return the same gross R. The budget is spent exactly, in whole
+ * rounding steps, with a one-step floor per row. */
+function dutchPlan(st, match) {
+  var step = stepOf(st), legs = {}, warnings = [], act, targets, ideal, alloc;
+  var i, vis, ticks, t, key, n;
+  var rawBudget = parseStake(match.totalStake), base = baseOf(st, match);
+  var budget = roundStake(rawBudget > 0 ? rawBudget : base, step);
+  var plan = {
+    mode: "OPTIMAL", budget: budget, step: step, ticks: 0, inv: 0, entries: [],
+    legs: legs, covered: [], levels: {}, warnings: warnings, strategy: "none",
+    staked: 0, ret: 0, retMin: 0, retMax: 0, spread: 0, tolerance: 0, net: 0,
+    profitable: false, equal: true, manualOverride: false
+  };
+  for (i = 0; i < C.ROWS.length; i++) { legs[C.ROWS[i]] = 0; }
+  act = activeRows(match);
+  /* a row the card shows but the user has not priced yet */
+  vis = visibleRows(match);
+  for (i = 0; i < vis.length; i++) {
+    key = vis[i];
+    if (!(parseOdd(match.rows[key] ? match.rows[key].odds : "") > 1)) { warnings.push("missing:" + key); }
+  }
+  if (!(budget > 0)) { warnings.push("no-budget"); return finishDutch(plan, match); }
+  if (!act.length) { warnings.push("no-odds"); return finishDutch(plan, match); }
+  for (i = 0; i < act.length; i++) { plan.inv += act[i].inv; }
+  ticks = Math.round(budget / step);
+  plan.ticks = ticks;
+  targets = optimalTargets(act, budget, match.mode === "FAVORITE" ? "FAVORITE" : "UNDERDOG", step);
+  plan.strategy = targets.kind;
+  ideal = [];
+  for (i = 0; i < act.length; i++) { ideal.push((targets.stakes[act[i].key] || 0) / step); }
+  alloc = allocateFloors(ideal, ticks, true);
+  n = 0;
+  for (i = 0; i < act.length; i++) {
+    t = alloc[i] || 0;
+    legs[act[i].key] = r2(t * plan.step);
+    plan.entries.push({
+      key: act[i].key, label: act[i].label, odds: act[i].odds,
+      ticks: t, stake: legs[act[i].key]
+    });
+    if (t > 0) { n++; } else { warnings.push("clamped:" + act[i].key); }
+  }
+  plan.funded = n;
+  finishDutch(plan, match);
+  /* an honest report: the rows are funded, but the covered scorelines do not
+   * return the same R (only possible when the card cannot be levelled) */
+  if (!plan.equal) { warnings.push("unlevel"); }
+  return plan;
+}
+/* The automatic stake of one market row. */
+function autoStake(st, match, key, odds, plan) {
+  var base = baseOf(st, match), step = stepOf(st), pct;
+  if (!isVisible(match, key)) { return 0; }
+  if (stakeModeOf(match) === "OPTIMAL") {
+    return r2((plan || dutchPlan(st, match)).legs[key] || 0);
+  }
+  if (!(odds > 1) || !(base > 0)) { return 0; }
+  if (match.mode !== "FAVORITE") { return roundStake(base, step); }
+  if (key === "win") { return roundStake(base, step); }
+  /* the optional extras are a plain flat stake when the card shows them */
+  if (FAVORITE_EXTRA.indexOf(key) >= 0) { return roundStake(base, step); }
+  pct = ladderPct(st.ladder, key, odds);
+  if (!(pct > 0)) { return 0; }
+  return roundStake(base * pct / 100, step);
+}
+/* The effective stake: a hand-typed value wins, otherwise the auto value. */
+function stakeOf(st, match, key, plan) {
+  var row = match && match.rows ? match.rows[key] : null;
+  if (!row || !isVisible(match, key)) { return 0; }
+  if (row.manual) { return parseStake(row.stake); }
+  return autoStake(st, match, key, parseOdd(row.odds), plan);
+}
+function toneOf(net) {
+  var v = r2(net);
+  if (v > 0.005) { return "win"; }
+  if (v < -0.005) { return "bad"; }
+  return "zero";
+}
+/* ---- 3c. THE PER-ROW VERDICT (Avoin / Osuma / Huti) --------------------- */
+/* {"", "O", "H"} -> itself; a legacy 0/1/2 (or hit / miss) is folded in too. */
+function markOf(raw) {
+  var t = normStr(raw).trim().toUpperCase();
+  if (t === MARK_HIT || t === "HIT" || t === "OSUMA" || t === "1") { return MARK_HIT; }
+  if (t === MARK_MISS || t === "MISS" || t === "HUTI" || t === "2") { return MARK_MISS; }
+  return "";
+}
+/* the glyph of the tri-state button: Avoin - / Osuma tick / Huti cross */
+function markGlyph(mark) {
+  var m = markOf(mark);
+  if (m === MARK_HIT) { return "\u2713"; }
+  if (m === MARK_MISS) { return "\u2715"; }
+  return "\u2013";
+}
+function markName(mark) {
+  var m = markOf(mark);
+  if (m === MARK_HIT) { return "OSUMA"; }
+  if (m === MARK_MISS) { return "HUTI"; }
+  return "AVOIN";
+}
+/* What one quick-picked scoreline does to the five rows: every market of the
+ * hit set is an Osuma, everything else is a Huti. 0-2 loses them all. */
+function marksForResult(result) {
+  var out = {}, o = outcomeOfKey(RESULT_TO_KEY[normStr(result).trim()]), i, k;
+  for (i = 0; i < C.ROWS.length; i++) { k = C.ROWS[i]; out[k] = ""; }
+  if (!o) { return out; }
+  for (i = 0; i < C.ROWS.length; i++) {
+    k = C.ROWS[i];
+    out[k] = o.hits.indexOf(k) >= 0 ? MARK_HIT : MARK_MISS;
+  }
+  return out;
+}
+/* ---- 4. THE ENGINE (pure functions, no DOM) ----------------------------- */
+/* One match -> its five market lines, its total stake and the four Bo3 boxes.
+ * Every box is read from the TARGET PLAYER's perspective:
+ *   2-0 -> Voitto + 2-0        1-2 -> 1-2 + O2.5
+ *   2-1 -> Voitto + 2-1 + O2.5 0-2 -> nothing at all (-S_tot)
+ */
+function computeMatch(st, match) {
+  var plan = stakeModeOf(match) === "OPTIMAL" ? dutchPlan(st, match) : null;
+  var lines = {}, i, k, row, odds, stake, auto, mark, total = 0, manual = 0;
+  var placedStake = 0, placedCount = 0, stakedCount = 0;
+  var markedStake = 0, markedRet = 0, markedCount = 0, hitKeys = [], missKeys = [], openKeys = [];
+  for (i = 0; i < C.ROWS.length; i++) {
+    k = C.ROWS[i];
+    row = (match.rows && match.rows[k]) ? match.rows[k] : blankRow();
+    odds = parseOdd(row.odds);
+    stake = stakeOf(st, match, k, plan);
+    auto = autoStake(st, match, k, odds, plan);
+    mark = markOf(row.mark);
+    lines[k] = {
+      key: k, label: ROW_LABELS[k], hint: ROW_HINTS[k], odds: odds,
+      stake: stake, auto: auto, manual: !!row.manual, placed: !!row.placed,
+      visible: isVisible(match, k), mark: mark, settled: false,
+      /* a row is a real bet only when it carries both a price and a stake */
+      live: stake > 0 && odds > 1
+    };
+    total = r2(total + stake);
+    if (stake > 0) { stakedCount++; }
+    if (row.placed && stake > 0) { placedStake = r2(placedStake + stake); placedCount++; }
+    if (row.manual && stake > 0) { manual++; }
+  }
+  if (plan && manual > 0) { plan.manualOverride = true; }
+  var outcomes = [], best = null, worst = null, o, ret, net, hits, j, L;
+  for (i = 0; i < OUTCOMES.length; i++) {
+    o = OUTCOMES[i];
+    ret = 0;
+    hits = [];
+    for (j = 0; j < o.hits.length; j++) {
+      L = lines[o.hits[j]];
+      if (L.stake > 0 && L.odds > 1) {
+        ret = r2(ret + r2(L.stake * L.odds));
+        hits.push(L.key);
+      }
+    }
+    net = r2(ret - total);
+    outcomes.push({
+      key: o.key, label: o.label,
+      /* the same scoreline as the OTHER player sees it (target 2 flips it) */
+      note: match.target === 2 ? flipScore(o.label) : o.label,
+      ret: ret, net: net, total: total, hits: hits, tone: toneOf(net)
+    });
+    if (best === null || net > best) { best = net; }
+    if (worst === null || net < worst) { worst = net; }
+  }
+  /* the realised book of a card: only the rows the user has ticked Osuma / Huti
+   * count, so a half-settled card reports only what is really decided */
+  for (i = 0; i < C.ROWS.length; i++) {
+    k = C.ROWS[i];
+    L = lines[k];
+    if (!L.live) { continue; }
+    if (L.mark === MARK_HIT || L.mark === MARK_MISS) {
+      markedCount++;
+      markedStake = r2(markedStake + L.stake);
+      L.settled = true;
+      if (L.mark === MARK_HIT) {
+        markedRet = r2(markedRet + r2(L.stake * L.odds));
+        hitKeys.push(k);
+      } else {
+        missKeys.push(k);
+      }
+    } else {
+      openKeys.push(k);
+    }
+  }
+  var realized = null;
+  if (markedCount > 0) {
+    realized = {
+      marked: markedCount, stake: markedStake, ret: markedRet,
+      net: r2(markedRet - markedStake), tone: toneOf(markedRet - markedStake),
+      hits: hitKeys, misses: missKeys, open: openKeys.length, openKeys: openKeys
+    };
+  }
+  /* the quick-picked scoreline of the settlement matrix (null = Avoin) */
+  var result = RESULT_KEYS.indexOf(normStr(match.result)) >= 0 ? normStr(match.result) : null;
+  return {
+    title: normStr(match.title), target: match.target === 2 ? 2 : 1, mode: match.mode,
+    stakeMode: stakeModeOf(match), plan: plan, base: baseOf(st, match),
+    budget: plan ? plan.budget : 0,
+    lines: lines, total: total, placedStake: placedStake, placedCount: placedCount,
+    stakedCount: stakedCount, outcomes: outcomes, result: result, realized: realized,
+    markedCount: markedCount, markedStake: markedStake, markedRet: markedRet,
+    openCount: openKeys.length,
+    best: r2(best === null ? 0 : best), worst: r2(worst === null ? 0 : worst)
+  };
+}
+/* Every match -> the day summary that feeds the header strip. */
+function computeState(st) {
+  var i, m, rows = [], total = 0, placedStake = 0, placedCount = 0, stakedCount = 0, best = 0, worst = 0;
+  var settled = 0, open = 0, realStake = 0, realRet = 0, realNet = 0, markedRows = 0;
+  for (i = 0; i < st.matches.length; i++) {
+    m = computeMatch(st, st.matches[i]);
+    rows.push(m);
+    total = r2(total + m.total);
+    placedStake = r2(placedStake + m.placedStake);
+    placedCount += m.placedCount;
+    stakedCount += m.stakedCount;
+    best = r2(best + m.best);
+    worst = r2(worst + m.worst);
+    if (m.realized) {
+      settled++;
+      markedRows += m.realized.marked;
+      realStake = r2(realStake + m.realized.stake);
+      realRet = r2(realRet + m.realized.ret);
+      realNet = r2(realNet + m.realized.net);
+    } else {
+      open++;
+    }
+  }
+  return {
+    matches: rows, count: st.matches.length, total: total, placedStake: placedStake,
+    placedCount: placedCount, stakedCount: stakedCount, best: best, worst: worst,
+    /* the realised book: only the rows the user ticked Osuma / Huti */
+    settled: settled, open: open, realizedStake: realStake, realizedRet: realRet,
+    realizedNet: realNet, markedRows: markedRows,
+    openRows: Math.max(0, stakedCount - markedRows)
+  };
+}
+/* The small yellow hint above the boxes: it keeps the match-level reading of
+ * the four scorelines visible when the target is the away player. */
+function boxNoteText(match) {
+  if (match.target !== 2) { return ""; }
+  var out = [], i;
+  for (i = 0; i < OUTCOMES.length; i++) { out.push(flipScore(OUTCOMES[i].label)); }
+  return "ottelu: " + out.join(" \u00B7 ");
+}
+/* ---- 5. COMPACT EXPORT / IMPORT (the copy-paste payload) ---------------- */
+/* One payload carries the day default, the rounding step, both ladders and
+ * every match card. A row is [odds, manualStake, manualFlag, placedFlag, mark]
+ * where mark is "O" (osuma) / "H" (huti) / "" (avoin). */
+function exportState(st) {
+  var out = { v: C.VERSION, bs: normStr(st.baseStake), st: fixed2(stepOf(st)), ld: {}, m: [] };
+  var keys = ["m20", "m21"], i, j, bx, bands, mm, rows, key, row;
+  for (i = 0; i < keys.length; i++) {
+    bands = (st.ladder && isArr(st.ladder[keys[i]])) ? st.ladder[keys[i]] : [];
+    bx = [];
+    for (j = 0; j < bands.length; j++) {
+      bx.push([fixed2(bands[j].min), fixed2(bands[j].max), Math.round(bands[j].pct)]);
+    }
+    out.ld[keys[i]] = bx;
+  }
+  for (i = 0; i < st.matches.length; i++) {
+    mm = st.matches[i];
+    rows = [];
+    for (j = 0; j < C.ROWS.length; j++) {
+      key = C.ROWS[j];
+      row = (mm.rows && mm.rows[key]) ? mm.rows[key] : blankRow();
+      rows.push([
+        normStr(row.odds),
+        row.manual ? fixed2(parseStake(row.stake)) : "",
+        row.manual ? 1 : 0,
+        row.placed ? 1 : 0,
+        markOf(row.mark)
+      ]);
+    }
+    out.m.push({
+      t: normStr(mm.title),
+      g: mm.target === 2 ? 2 : 1,
+      md: mm.mode === "FAVORITE" ? "F" : "U",
+      bs: normStr(mm.baseStake),
+      /* sm = RULES ("R") / OPTIMAL ("O"), ts = the dutching budget,
+       * rs = the marked scoreline ("" = Avoin). The removed "bk" bookmaker
+       * tag is simply no longer written, so an old payload loses it here. */
+      sm: stakeModeOf(mm) === "OPTIMAL" ? "O" : "R",
+      ts: normStr(mm.totalStake),
+      ex: mm.showExtras ? 1 : 0,
+      rs: normStr(mm.result),
+      r: rows
+    });
+  }
+  return out;
+}
+function modeOf(raw) {
+  var text = normStr(raw).toUpperCase();
+  if (text === "F" || text === "FAVORITE") { return "FAVORITE"; }
+  return "UNDERDOG";
+}
+/* "O" / "OPTIMAL" -> OPTIMAL, anything else -> the RULES engine */
+function modeOfStake(raw) {
+  var text = normStr(raw).toUpperCase();
+  return (text === "O" || text === "OPTIMAL") ? "OPTIMAL" : "RULES";
+}
+/* "" / null / junk -> null (Avoin); a known scoreline -> itself */
+function resultOf(raw) {
+  var text = normStr(raw).trim();
+  return RESULT_KEYS.indexOf(text) >= 0 ? text : null;
+}
+function importState(src) {
+  if (!src || typeof src !== "object") { throw new Error("not a state object"); }
+  if (!isArr(src.m)) { throw new Error("the state carries no match list"); }
+  var out = blankState(), i, j, key, mm, s, cell;
+  out.baseStake = normStr(src.bs).trim() !== "" ? normStr(src.bs) : C.DEF_STAKE;
+  out.step = stepNormalize(src.st);
+  out.ladder = normalizeLadder(src.ld);
+  out.matches = [];
+  var count = Math.min(src.m.length > 0 ? src.m.length : 1, C.MAX_MATCHES);
+  for (i = 0; i < count; i++) {
+    s = src.m[i];
+    mm = blankMatch(i);
+    if (s && typeof s === "object") {
+      mm.title = normStr(s.t);
+      mm.target = Number(s.g) === 2 ? 2 : 1;
+      mm.mode = modeOf(s.md);
+      mm.baseStake = normStr(s.bs);
+      /* a payload written before the dutching release simply lacks sm / ts /
+       * rs, and its legacy "bk" booker tag is dropped on the way in */
+      mm.stakeMode = modeOfStake(s.sm);
+      mm.totalStake = normStr(s.ts);
+      mm.showExtras = Number(s.ex) === 1;
+      mm.result = resultOf(s.rs);
+      if (isArr(s.r)) {
+        for (j = 0; j < C.ROWS.length && j < s.r.length; j++) {
+          key = C.ROWS[j];
+          cell = s.r[j];
+          if (!isArr(cell)) { continue; }
+          mm.rows[key].odds = normStr(cell[0]);
+          mm.rows[key].manual = !!Number(cell[2]);
+          mm.rows[key].stake = mm.rows[key].manual ? fixed2(parseStake(cell[1])) : "";
+          mm.rows[key].placed = !!Number(cell[3]);
+          /* a payload written before the per-row verdict has no cell[4] */
+          mm.rows[key].mark = markOf(cell[4]);
+        }
+      }
+    }
+    out.matches.push(mm);
+  }
+  return out;
+}
+/* The verbose shape (full row objects, e.g. an older autosave or a hand-made
+ * JSON state) is folded into the compact payload first. */
+function normalizeState(obj) {
+  if (!obj || typeof obj !== "object") { return null; }
+  if (obj.state && typeof obj.state === "object") { return normalizeState(obj.state); }
+  if (isArr(obj.m)) { return importState(obj); }
+  if (!isArr(obj.matches)) { return null; }
+  var compact = { v: C.VERSION, bs: obj.baseStake, st: obj.step, ld: obj.ladder, m: [] };
+  var i, j, mm, rows, key, row, src;
+  for (i = 0; i < obj.matches.length; i++) {
+    src = obj.matches[i] || {};
+    rows = [];
+    for (j = 0; j < C.ROWS.length; j++) {
+      key = C.ROWS[j];
+      row = (src.rows && src.rows[key]) ? src.rows[key] : {};
+      rows.push([
+        normStr(row.odds),
+        row.manual ? fixed2(parseStake(row.stake)) : "",
+        row.manual ? 1 : 0,
+        row.placed ? 1 : 0,
+        markOf(row.mark)
+      ]);
+    }
+    compact.m.push({
+      t: src.title, g: src.target, md: src.mode, bs: src.baseStake,
+      sm: src.stakeMode, ts: src.totalStake, rs: src.result,
+      ex: src.showExtras ? 1 : 0, r: rows
+    });
+  }
+  return importState(compact);
+}
+/* ---- 5b. Base64 (UTF-8 safe) + text parsing ---------------------------- */
+function toBase64(text) {
+  try {
+    var bin = "", i, bytes;
+    if (typeof TextEncoder !== "undefined") {
+      bytes = new TextEncoder().encode(text);
+      for (i = 0; i < bytes.length; i++) { bin += String.fromCharCode(bytes[i]); }
+      return btoa(bin);
+    }
+    return btoa(unescape(encodeURIComponent(text)));
+  } catch (e) { return ""; }
+}
+function fromBase64(text) {
+  var clean = normStr(text).replace(/\s+/g, "").replace(/-/g, "+").replace(/_/g, "/");
+  try {
+    var bin = atob(clean), i, bytes;
+    if (typeof TextDecoder !== "undefined") {
+      bytes = new Uint8Array(bin.length);
+      for (i = 0; i < bin.length; i++) { bytes[i] = bin.charCodeAt(i); }
+      return new TextDecoder().decode(bytes);
+    }
+    return decodeURIComponent(escape(atob(clean)));
+  } catch (e) { return ""; }
+}
+/* Accepts Base64 (compact or pretty JSON inside) and raw JSON. Throws a
+ * human-readable Error for anything else. */
+function parseStateText(text) {
+  var raw = normStr(text).trim();
+  if (raw === "") { throw new Error("nothing to apply - paste a state first"); }
+  var json = raw;
+  if (raw.charAt(0) !== "{") {
+    json = fromBase64(raw);
+    if (json === "") { throw new Error("this is not valid Base64 text"); }
+  }
+  var obj;
+  try { obj = JSON.parse(json); } catch (e) { throw new Error("this is not valid JSON"); }
+  if (obj && typeof obj === "object" && isArr(obj.m)) { return importState(obj); }
+  var st = normalizeState(obj);
+  if (!st) { throw new Error("this JSON is not a Tennis Single state"); }
+  return st;
+}
+/* ---- 5c. the shipped demo fixtures (also ?preset=underdog|favorite) ----- */
+function fixtureUnderdog() {
+  var st = blankState();
+  st.baseStake = "1.00";
+  st.matches = [blankMatch(0), blankMatch(1)];
+  var a = st.matches[0];
+  a.title = "Otto Virtanen - Jacob Fearnley";
+  a.target = 1; a.mode = "UNDERDOG";
+  a.rows.win.odds = "3.40"; a.rows.m20.odds = "6.00"; a.rows.m21.odds = "6.50";
+  a.rows.m12.odds = "4.20"; a.rows.o25.odds = "2.10";
+  var b = st.matches[1];
+  b.title = "Emil Ruusuvuori vs Alex Molcan";
+  b.target = 2; b.mode = "UNDERDOG";
+  b.rows.win.odds = "2.65"; b.rows.m20.odds = "5.50"; b.rows.m21.odds = "5.00";
+  b.rows.m12.odds = "3.90"; b.rows.o25.odds = "1.95";
+  return st;
+}
+function fixtureFavorite() {
+  var st = blankState();
+  st.baseStake = "1.00";
+  st.matches = [blankMatch(0)];
+  var a = st.matches[0];
+  a.title = "Jannik Sinner - Holger Rune";
+  a.target = 1; a.mode = "FAVORITE";
+  a.rows.win.odds = "1.45"; a.rows.m20.odds = "2.60"; a.rows.m21.odds = "4.40";
+  return st;
+}
+/* the two dutching cards: a favourite levelled over 2-0 / 2-1 and an underdog
+ * levelled over 2-0 / 2-1 / 1-2 */
+function fixtureOptimal() {
+  var st = blankState();
+  st.baseStake = "2.00";
+  st.matches = [blankMatch(0), blankMatch(1)];
+  var a = st.matches[0];
+  a.title = "Jannik Sinner - Holger Rune";
+  a.target = 1; a.mode = "FAVORITE"; a.stakeMode = "OPTIMAL"; a.totalStake = "2.00";
+  a.rows.win.odds = "1.45"; a.rows.m20.odds = "2.60"; a.rows.m21.odds = "4.40";
+  var b = st.matches[1];
+  b.title = "Otto Virtanen - Jacob Fearnley";
+  b.target = 1; b.mode = "UNDERDOG"; b.stakeMode = "OPTIMAL"; b.totalStake = "5.00";
+  b.rows.win.odds = "3.40"; b.rows.m20.odds = "6.00"; b.rows.m21.odds = "6.50";
+  b.rows.m12.odds = "4.20"; b.rows.o25.odds = "2.10";
+  return st;
+}
+/* the underdog demo with both cards fully settled row by row: card 1 lost only
+ * the 2-0 and 1-2 rows, card 2 lost everything (0-2) */
+function fixtureSettled() {
+  var st = fixtureUnderdog(), a = st.matches[0], b = st.matches[1], i, key;
+  a.result = "2-1";
+  b.result = "0-2";
+  for (i = 0; i < C.ROWS.length; i++) {
+    key = C.ROWS[i];
+    a.rows[key].mark = marksForResult("2-1")[key];
+    a.rows[key].placed = a.rows[key].mark === MARK_HIT;
+    b.rows[key].mark = marksForResult("0-2")[key];
+  }
+  b.rows.win.placed = true;
+  return st;
+}
+var PRESETS = [
+  { id: "underdog", label: "Altavastaaja-demo", build: fixtureUnderdog },
+  { id: "favorite", label: "Suosikki-demo", build: fixtureFavorite },
+  { id: "optimal", label: "Dutching-demo", build: fixtureOptimal },
+  { id: "settled", label: "Kuitattu-demo", build: fixtureSettled },
+  { id: "clear", label: "Tyhjä", build: blankState }
+];
+/* ---- 6. SELF-TEST (T1..T62, the same green/red contract as Nelikko 4M) -- */
+function nowMs() {
+  if (typeof performance !== "undefined" && performance.now) { return performance.now(); }
+  return Date.now();
+}
+var SelfTest = (function () {
+  var results = [], passCount = 0, failCount = 0, durationMs = 0;
+  var A = {};
+  A.fmt = function (x) {
+    if (typeof x !== "number" || !isFinite(x)) { return String(x); }
+    return String(Math.round(x * 1e6) / 1e6);
+  };
+  A.ok = function (name, cond, detail) {
+    results.push({ name: name, ok: !!cond, detail: cond ? "" : String(detail || "") });
+    if (cond) { passCount++; } else { failCount++; }
+  };
+  A.num = function (name, expected, actual, tol) {
+    var t = tol === undefined ? 1e-6 : tol;
+    A.ok(name, Math.abs(expected - actual) <= t,
+      "expected " + A.fmt(expected) + ", got " + A.fmt(actual));
+  };
+  A.str = function (name, expected, actual) {
+    A.ok(name, expected === actual, "expected '" + expected + "', got '" + actual + "'");
+  };
+  A.zero = function (name, value) { A.num(name, 0, value); };
+  A.throws = function (name, fn) {
+    var threw = false, msg = "";
+    try { fn(); } catch (e) { threw = true; msg = e && e.message ? e.message : String(e); }
+    A.ok(name, threw, "no error was thrown");
+    return msg;
+  };
+  function reset() { results = []; passCount = 0; failCount = 0; }
+  function run() {
+    reset();
+    var t0 = nowMs();
+    suiteStake(A);      /* T1..T9   staking: flat / manual / rounding        */
+    suiteLadder(A);     /* T10..T19 the FAVORITE odds ladders               */
+    suiteMatrix(A);     /* T20..T29 the Bo3 settlement matrix               */
+    suiteTarget(A);     /* T30..T33 the 1 / 2 target player flip            */
+    suiteState(A);      /* T34..T39 Base64 / JSON / localStorage            */
+    suiteScrub(A);      /* T49      the removed BOOKKERI field              */
+    suiteDutch(A);      /* T50..T55 the optimal (dutching) solver           */
+    suiteResult(A);     /* T56..T57 the realised book (per-row nets)        */
+    suiteMarks(A);      /* T60..T62 the Osuma / Huti / Avoin row verdict    */
+    suiteDom(A);        /* T40..T48 + T58..T59 the live DOM                */
+    durationMs = nowMs() - t0;
+    return {
+      results: results, pass: passCount, fail: failCount,
+      total: results.length, durationMs: durationMs
+    };
+  }
+  return { run: run };
+})();
+/* the stake of one market row, straight from the engine */
+function mkStake(st, match, key) { return computeMatch(st, match).lines[key].stake; }
+function mkNet(st, match, key) {
+  var outs = computeMatch(st, match).outcomes, i;
+  for (i = 0; i < outs.length; i++) { if (outs[i].key === key) { return outs[i].net; } }
+  return NaN;
+}
+/* ---- T1..T9: flat UNDERDOG staking, manual overrides, rounding --------- */
+function suiteStake(A) {
+  var st = blankState(), m = st.matches[0], res;
+  st.baseStake = "1.00";
+  A.num("T1 a fresh state opens two blank match cards", 2, st.matches.length);
+  A.num("T1 a blank card carries no stake at all", 0, computeMatch(st, m).total);
+  A.num("T1 an empty odds field means 'no bet'", 0, mkStake(st, m, "win"));
+  m.rows.win.odds = "3.40"; m.rows.m20.odds = "6.00"; m.rows.m21.odds = "6.50";
+  m.rows.m12.odds = "4.20"; m.rows.o25.odds = "2.10";
+  res = computeMatch(st, m);
+  A.num("T2 UNDERDOG: five filled markets stake 5 x 1.00 = 5.00", 5, res.total);
+  A.num("T2 UNDERDOG: Voitto carries the full base stake", 1, res.lines.win.stake);
+  A.num("T2 UNDERDOG: O2.5 carries the full base stake too", 1, res.lines.o25.stake);
+  A.num("T2 UNDERDOG: five rows are staked", 5, res.stakedCount);
+  A.num("T2 UNDERDOG: the flat style ignores the odds value", 1, res.lines.m20.stake);
+  m.rows.o25.odds = "1.00";
+  res = computeMatch(st, m);
+  A.zero("T3 an odds of exactly 1.00 is not stakeable", res.lines.o25.stake);
+  A.num("T3 ... so only four rows are staked", 4, res.stakedCount);
+  A.num("T3 ... and the total drops to 4.00", 4, res.total);
+  m.rows.o25.odds = "";
+  A.zero("T4 clearing the odds clears the stake", mkStake(st, m, "o25"));
+  m.rows.win.stake = "2.50"; m.rows.win.manual = true;
+  res = computeMatch(st, m);
+  A.num("T5 a hand-typed stake overrides the flat base (2.50)", 2.5, res.lines.win.stake);
+  A.num("T5 ... and the match total follows (2.50 + 3 x 1.00)", 5.5, res.total);
+  A.ok("T5 ... and the row is flagged as a manual override", res.lines.win.manual);
+  m.rows.win.manual = false; m.rows.win.stake = "";
+  A.num("T5 dropping the override restores the 1.00 base", 1, mkStake(st, m, "win"));
+  m.rows.m20.stake = "0"; m.rows.m20.manual = true;
+  A.zero("T6 a manual 0.00 zeroes one row", mkStake(st, m, "m20"));
+  A.num("T6 ... and the total drops to 3.00", 3, computeMatch(st, m).total);
+  m.rows.m20.manual = false; m.rows.m20.stake = "";
+  m.baseStake = "2.00";
+  A.num("T7 a card base stake overrides the day default", 2, mkStake(st, m, "win"));
+  A.num("T7 ... four staked rows x 2.00 = 8.00", 8, computeMatch(st, m).total);
+  m.baseStake = "";
+  A.num("T7 blanking the card base falls back to the day default", 1, mkStake(st, m, "win"));
+  st.baseStake = "0.33";
+  st.step = 0.05;
+  A.num("T8 step 0.05 rounds a 0.33 base up to 0.35", 0.35, mkStake(st, m, "win"));
+  st.step = 0.1;
+  A.num("T8 step 0.10 rounds a 0.33 base to 0.30", 0.3, mkStake(st, m, "win"));
+  st.step = 0.01;
+  A.num("T8 step 0.01 keeps the cent (0.33)", 0.33, mkStake(st, m, "win"));
+  st.baseStake = "1.00";
+  A.num("T9 the default step keeps a whole euro exact", 1, mkStake(st, m, "win"));
+  m.rows.win.odds = "2,50";
+  A.num("T9 a comma decimal odds value parses (2,50)", 2.5, computeMatch(st, m).lines.win.odds);
+  m.rows.win.odds = " 3.40 ";
+  A.num("T9 a padded odds value parses", 3.4, computeMatch(st, m).lines.win.odds);
+  A.str("T9 an unreadable odds value reads as 0", "0", A.fmt(parseOdd("abc")));
+  A.num("T9 roundStake(1.00, 0.05) keeps 1.00", 1, roundStake(1, 0.05));
+  A.num("T9 roundStake(0.33, 0.10) rounds to 0.30", 0.3, roundStake(0.33, 0.1));
+  A.num("T9 roundStake(0.35, 0.10) rounds to 0.40", 0.4, roundStake(0.35, 0.1));
+}
+/* ---- T10..T19: the FAVORITE odds ladders ------------------------------- */
+function suiteLadder(A) {
+  var st = blankState(), m = st.matches[0], res;
+  st.baseStake = "10.00";
+  m.mode = "FAVORITE";
+  m.rows.win.odds = "1.45";
+  res = computeMatch(st, m);
+  A.num("T10 FAVORITE: Voitto always stakes 100 % of the base", 10, res.lines.win.stake);
+  A.zero("T10 FAVORITE: an empty 2-0 row stakes nothing", res.lines.m20.stake);
+  A.num("T10 FAVORITE: only Voitto is staked", 1, res.stakedCount);
+  A.zero("T10 FAVORITE: the hidden 1-2 row stakes nothing", res.lines.m12.stake);
+  A.zero("T10 FAVORITE: the hidden O2.5 row stakes nothing", res.lines.o25.stake);
+  A.num("T10 FAVORITE: three markets are visible without the extras", 3, visibleRows(m).length);
+  m.rows.m20.odds = "2.00";
+  A.num("T11 2-0 @ 2.00 -> 50 % of 10.00 = 5.00", 5, mkStake(st, m, "m20"));
+  m.rows.m20.odds = "2.99";
+  A.num("T11 2-0 @ 2.99 -> still band 1 (5.00)", 5, mkStake(st, m, "m20"));
+  m.rows.m20.odds = "3.00";
+  A.num("T11 2-0 @ 3.00 -> band 2, 40 % = 4.00", 4, mkStake(st, m, "m20"));
+  m.rows.m20.odds = "3.99";
+  A.num("T11 2-0 @ 3.99 -> still band 2 (4.00)", 4, mkStake(st, m, "m20"));
+  m.rows.m20.odds = "4.00";
+  A.zero("T11 2-0 @ 4.00 falls outside the ladder -> 0.00", mkStake(st, m, "m20"));
+  m.rows.m20.odds = "1.99";
+  A.zero("T11 2-0 @ 1.99 falls outside the ladder -> 0.00", mkStake(st, m, "m20"));
+  m.rows.m20.odds = "2.50";
+  A.num("T11 2.50 is back inside band 1 (5.00)", 5, mkStake(st, m, "m20"));
+  m.rows.m21.odds = "4.50";
+  A.num("T12 2-1 @ 4.50 -> 30 % of 10.00 = 3.00", 3, mkStake(st, m, "m21"));
+  m.rows.m21.odds = "4.00";
+  A.zero("T12 2-1 @ 4.00 fails the '> 4.00' gate -> 0.00", mkStake(st, m, "m21"));
+  m.rows.m21.odds = "4.01";
+  A.num("T12 2-1 @ 4.01 passes the gate -> 3.00", 3, mkStake(st, m, "m21"));
+  m.rows.m21.odds = "12.00";
+  A.num("T12 2-1 @ 12.00 has no upper bound -> 3.00", 3, mkStake(st, m, "m21"));
+  res = computeMatch(st, m);
+  A.num("T13 FAVORITE total = 10.00 + 5.00 + 3.00 = 18.00", 18, res.total);
+  A.num("T13 ... three markets are staked", 3, res.stakedCount);
+  st.ladder = { m20: [{ min: 1.5, max: 3, pct: 20 }], m21: [{ min: 3, max: 0, pct: 10 }] };
+  A.num("T14 a custom 2-0 band (20 %) re-scales the stake to 2.00", 2, mkStake(st, m, "m20"));
+  A.num("T14 a custom 2-1 band (10 %) re-scales the stake to 1.00", 1, mkStake(st, m, "m21"));
+  A.num("T14 the custom bands are read from the state, not from constants", 20,
+    ladderPct(st.ladder, "m20", 2.5));
+  st.ladder = { m20: [{ min: 2, max: 3, pct: 250 }], m21: [] };
+  A.num("T15 a 250 % band is clamped to 100 % (10.00)", 10, mkStake(st, m, "m20"));
+  A.zero("T15 an empty 2-1 ladder stakes nothing", mkStake(st, m, "m21"));
+  A.num("T15 normalizeLadder clamps a stored 250 % to 100 %", 100,
+    normalizeLadder({ m20: [{ min: 2, max: 3, pct: 250 }] }).m20[0].pct);
+  st.ladder = defaultLadder();
+  st.baseStake = "2.00";
+  m.showExtras = true;
+  m.rows.m12.odds = "5.00";
+  m.rows.o25.odds = "2.20";
+  res = computeMatch(st, m);
+  A.num("T16 shown extras: 1-2 stakes the flat base (2.00)", 2, res.lines.m12.stake);
+  A.num("T16 shown extras: O2.5 stakes the flat base (2.00)", 2, res.lines.o25.stake);
+  A.num("T16 shown extras: 2-0 keeps its ladder share (50 % of 2.00)", 1, res.lines.m20.stake);
+  A.num("T16 shown extras total = 2.00 + 1.00 + 0.60 + 2.00 + 2.00", 7.6, res.total);
+  m.showExtras = false;
+  res = computeMatch(st, m);
+  A.zero("T16 hiding the extras zeroes the 1-2 row again", res.lines.m12.stake);
+  A.num("T16 ... and the match total falls back to 3.60", 3.6, res.total);
+  st.step = 0.1;
+  A.num("T17 a 0.10 step keeps the 50 % share at 1.00", 1, mkStake(st, m, "m20"));
+  A.num("T17 ... and the 30 % share at 0.60", 0.6, mkStake(st, m, "m21"));
+  A.num("T17 a 0.50 base at 30 % rounds 0.15 up to 0.20", 0.2, roundStake(0.5 * 30 / 100, 0.1));
+  st.baseStake = "0.20";
+  A.num("T17 a 0.20 base at 30 % rounds 0.06 up to 0.10", 0.1, roundStake(0.2 * 30 / 100, 0.1));
+  st.baseStake = "10.00";
+  st.step = 0.01;
+  m.rows.m20.odds = "";
+  m.mode = "UNDERDOG";
+  A.num("T18 switching back to UNDERDOG restores the flat base (10.00)", 10, mkStake(st, m, "win"));
+  A.num("T18 ... and 1-2 becomes visible again (five rows)", 5, visibleRows(m).length);
+  A.num("T18 ... and it takes the flat base too", 10, mkStake(st, m, "m12"));
+  m.mode = "FAVORITE";
+  A.zero("T19 a FAVORITE 2-0 without odds stakes nothing", mkStake(st, m, "m20"));
+  A.str("T19 ladderPct of an unknown key reads 0", "0", A.fmt(ladderPct(st.ladder, "zzz", 3)));
+  A.str("T19 ladderPct of odds 1.00 reads 0", "0", A.fmt(ladderPct(st.ladder, "m20", 1)));
+  A.num("T19 the shipped ladder is 50/40/30 %", 50, ladderPct(defaultLadder(), "m20", 2.5));
+}
+/* ---- T20..T29: the Bo3 settlement matrix ------------------------------- */
+function mkRet(st, match, key) {
+  var outs = computeMatch(st, match).outcomes, i;
+  for (i = 0; i < outs.length; i++) { if (outs[i].key === key) { return outs[i].ret; } }
+  return NaN;
+}
+function boxLabels(res) {
+  var out = [], i;
+  for (i = 0; i < res.outcomes.length; i++) { out.push(res.outcomes[i].label); }
+  return out.join(",");
+}
+function boxNotes(res) {
+  var out = [], i;
+  for (i = 0; i < res.outcomes.length; i++) { out.push(res.outcomes[i].note); }
+  return out.join(",");
+}
+function suiteMatrix(A) {
+  var st = blankState(), m = st.matches[0], res, box = {}, i, outs;
+  st.baseStake = "1.00";
+  m.rows.win.odds = "3.00"; m.rows.m20.odds = "6.00"; m.rows.m21.odds = "7.00";
+  m.rows.m12.odds = "4.00"; m.rows.o25.odds = "2.00";
+  res = computeMatch(st, m);
+  for (i = 0; i < res.outcomes.length; i++) { box[res.outcomes[i].key] = res.outcomes[i]; }
+  A.num("T20 the match total stake is 5 x 1.00 = 5.00", 5, res.total);
+  A.str("T20 the four boxes are labelled 2-0 / 2-1 / 1-2 / 0-2", "2-0,2-1,1-2,0-2", boxLabels(res));
+  A.num("T21 2-0 collects Voitto + 2-0 (3.00 + 6.00)", 9, box.m20.ret);
+  A.num("T21 2-0 net = 9.00 - 5.00 = +4.00", 4, box.m20.net);
+  A.str("T21 2-0 hits exactly two markets", "win,m20", box.m20.hits.join(","));
+  A.num("T22 2-1 collects Voitto + 2-1 + O2.5 (3.00 + 7.00 + 2.00)", 12, box.m21.ret);
+  A.num("T22 2-1 net = 12.00 - 5.00 = +7.00", 7, box.m21.net);
+  A.str("T22 2-1 hits three markets", "win,m21,o25", box.m21.hits.join(","));
+  A.num("T23 1-2 collects 1-2 + O2.5 (4.00 + 2.00)", 6, box.m12.ret);
+  A.num("T23 1-2 net = 6.00 - 5.00 = +1.00", 1, box.m12.net);
+  A.str("T23 1-2 hits two markets", "m12,o25", box.m12.hits.join(","));
+  A.num("T24 0-2 returns nothing at all", 0, box.o20.ret);
+  A.num("T24 0-2 net = -S_tot = -5.00", -5, box.o20.net);
+  A.num("T24 0-2 hits no market", 0, box.o20.hits.length);
+  A.str("T25 the 2-0 box is green", "win", box.m20.tone);
+  A.str("T25 the 2-1 box is green", "win", box.m21.tone);
+  A.str("T25 the 1-2 box is green", "win", box.m12.tone);
+  A.str("T25 the 0-2 box is red", "bad", box.o20.tone);
+  A.num("T26 the best case is the 2-1 net (+7.00)", 7, res.best);
+  A.num("T26 the worst case is the 0-2 net (-5.00)", -5, res.worst);
+  m.rows.m12.stake = "0"; m.rows.m12.manual = true;
+  A.num("T27 zeroing the 1-2 row drops the total to 4.00", 4, computeMatch(st, m).total);
+  A.num("T27 ... and the 1-2 box now returns only O2.5 (2.00)", 2, mkRet(st, m, "m12"));
+  A.num("T27 ... so its net is -2.00", -2, mkNet(st, m, "m12"));
+  m.rows.m12.manual = false; m.rows.m12.stake = "";
+  m.rows.o25.odds = "";
+  A.num("T28 without O2.5 the 2-1 box collects 3.00 + 7.00", 10, mkRet(st, m, "m21"));
+  A.num("T28 ... and its net is +6.00 of a 4.00 stake", 6, mkNet(st, m, "m21"));
+  A.num("T28 ... while the 1-2 box falls to a single leg (4.00)", 4, mkRet(st, m, "m12"));
+  m.rows.win.odds = "";
+  A.num("T29 without Voitto the 2-0 box collects only 2-0 (6.00)", 6, mkRet(st, m, "m20"));
+  A.num("T29 ... and its net is +3.00 on a 3.00 stake", 3, mkNet(st, m, "m20"));
+  outs = computeMatch(blankState(), blankState().matches[0]).outcomes;
+  A.num("T29 an empty card nets 0.00 in all four boxes", 0,
+    outs[0].net + outs[1].net + outs[2].net + outs[3].net);
+  A.str("T29 ... and all four boxes stay neutral (yellow)", "zero,zero,zero,zero",
+    [outs[0].tone, outs[1].tone, outs[2].tone, outs[3].tone].join(","));
+}
+/* ---- T30..T33: the 1 (Koti) / 2 (Vieras) target player ----------------- */
+function suiteTarget(A) {
+  A.str("T30 flipScore('2-0') = '0-2'", "0-2", flipScore("2-0"));
+  A.str("T30 flipScore('2-1') = '1-2'", "1-2", flipScore("2-1"));
+  A.str("T30 flipScore('1-2') = '2-1'", "2-1", flipScore("1-2"));
+  A.str("T30 flipScore('0-2') = '2-0'", "2-0", flipScore("0-2"));
+  A.str("T30 flipScore of a non-score passes through", "HA1", flipScore("HA1"));
+  var st = blankState(), m = st.matches[0], res;
+  st.baseStake = "1.00";
+  m.title = "Otto Virtanen - Jacob Fearnley";
+  m.target = 1;
+  res = computeMatch(st, m);
+  A.str("T31 target 1: the box notes read like the labels", "2-0,2-1,1-2,0-2", boxNotes(res));
+  A.str("T31 target 1: no flip hint above the boxes", "", boxNoteText(m));
+  m.target = 2;
+  res = computeMatch(st, m);
+  A.str("T31 target 2: every box note flips", "0-2,1-2,2-1,2-0", boxNotes(res));
+  A.str("T31 the big labels never flip (target perspective)", "2-0,2-1,1-2,0-2", boxLabels(res));
+  A.str("T31 the card hint spells the flip out", "ottelu: 0-2 \u00B7 1-2 \u00B7 2-1 \u00B7 2-0", boxNoteText(m));
+  A.str("T32 target 2 gives the HA2 handicap tag", "HA2", haTag(m));
+  A.str("T32 target 1 gives the HA1 handicap tag", "HA1", haTag({ target: 1 }));
+  A.str("T32 the target player of 'A - B' is B for target 2", "Jacob Fearnley", targetPlayerName(m));
+  m.target = 1;
+  A.str("T32 ... and A for target 1", "Otto Virtanen", targetPlayerName(m));
+  m.title = "Emil Ruusuvuori vs Alex Molcan";
+  A.str("T33 'A vs B' splits on 'vs'", "Alex Molcan", splitTitle(m.title).away);
+  m.title = "Emil Ruusuvuori v Alex Molcan";
+  A.str("T33 'A v B' splits on 'v'", "Alex Molcan", splitTitle(m.title).away);
+  m.title = "Emil Ruusuvuori-Alex Molcan";
+  A.str("T33 'A-B' splits on the hyphen", "Alex Molcan", splitTitle(m.title).away);
+  m.title = "Emil Ruusuvuori";
+  A.str("T33 a title without a separator has no away player", "", splitTitle(m.title).away);
+  A.str("T33 a blank title yields no target name", "", targetPlayerName({ title: "", target: 2 }));
+  m.target = 2;
+  m.rows.win.odds = "2.00";
+  res = computeMatch(st, m);
+  A.num("T33 a target-2 card stakes exactly like a target-1 card (1.00)", 1, res.lines.win.stake);
+}
+/* ---- T34..T39: the copy/paste payload + localStorage ------------------- */
+function suiteState(A) {
+  var st = fixtureUnderdog(), back, payload, text, b64, msg, verbose, norm;
+  st.baseStake = "1.25";
+  st.step = 0.05;
+  st.ladder = { m20: [{ min: 1.8, max: 3.2, pct: 35 }], m21: [{ min: 3.5, max: 0, pct: 25 }] };
+  st.matches[0].rows.o25.stake = "2.00";
+  st.matches[0].rows.o25.manual = true;
+  st.matches[0].rows.win.placed = true;
+  st.matches[1].mode = "FAVORITE";
+  st.matches[1].showExtras = true;
+  payload = exportState(st);
+  A.num("T34 exportState carries every match", 2, payload.m.length);
+  A.num("T34 ... and a compact five-row list per match", 5, payload.m[0].r.length);
+  A.str("T34 ... with the FAVORITE style shortened to 'F'", "F", payload.m[1].md);
+  back = importState(JSON.parse(JSON.stringify(payload)));
+  A.str("T35 the round trip keeps the day base stake", "1.25", back.baseStake);
+  A.num("T35 ... the rounding step", 0.05, back.step);
+  A.num("T35 ... the 2-0 ladder share", 35, back.ladder.m20[0].pct);
+  A.num("T35 ... the 2-1 ladder lower bound", 3.5, back.ladder.m21[0].min);
+  A.str("T35 ... the match title (UTF-8 safe)", "Otto Virtanen - Jacob Fearnley", back.matches[0].title);
+  A.num("T35 ... the target player of match 2", 2, back.matches[1].target);
+  A.str("T35 ... the play style of match 2", "FAVORITE", back.matches[1].mode);
+  A.ok("T35 ... the shown-extras flag of match 2", back.matches[1].showExtras);
+  A.str("T35 ... the 2-1 odds", "6.50", back.matches[0].rows.m21.odds);
+  A.ok("T35 ... the manual stake flag", back.matches[0].rows.o25.manual);
+  A.num("T35 ... the manual stake value", 2, parseStake(back.matches[0].rows.o25.stake));
+  A.ok("T35 ... the Pelattu flag", back.matches[0].rows.win.placed);
+  A.ok("T35 ... and no booker field rides along any more", !hasProp(back.matches[0], "booker"));
+  A.str("T35 ... the card defaults to the RULES engine", "RULES", stakeModeOf(back.matches[0]));
+  A.str("T35 ... and to an open scoreline", "null", String(back.matches[0].result));
+  A.num("T35 ... and the identical day total", computeState(st).total, computeState(back).total);
+  A.num("T35 ... and the identical best case", computeState(st).best, computeState(back).best);
+  text = JSON.stringify(exportState(st));
+  b64 = toBase64(text);
+  A.ok("T36 the Base64 payload is plain Base64", /^[A-Za-z0-9+/=]+$/.test(b64), b64.slice(0, 24));
+  A.str("T36 fromBase64(toBase64(x)) round-trips the JSON", text, fromBase64(b64));
+  A.str("T36 the Base64 state restores the title", "Otto Virtanen - Jacob Fearnley",
+    parseStateText(b64).matches[0].title);
+  A.num("T36 ... and the same day total", computeState(st).total,
+    computeState(parseStateText(b64)).total);
+  A.str("T36 pretty JSON is accepted too", "Otto Virtanen - Jacob Fearnley",
+    parseStateText(JSON.stringify(exportState(st), null, 2)).matches[0].title);
+  A.str("T36 a Base64 payload with line breaks still parses", "Otto Virtanen - Jacob Fearnley",
+    parseStateText(b64.replace(/(.{20})/g, "$1\n")).matches[0].title);
+  msg = A.throws("T37 an empty paste is rejected", function () { parseStateText(""); });
+  A.ok("T37 ... with a readable message", /paste a state/.test(msg), msg);
+  A.throws("T37 a junk word is rejected", function () { parseStateText("not a state"); });
+  A.throws("T37 percent signs are rejected", function () { parseStateText("%%%"); });
+  A.throws("T37 a JSON object without a match list is rejected", function () { parseStateText('{"x":1}'); });
+  A.throws("T37 Base64 of a foreign payload is rejected", function () { parseStateText(btoa("hello")); });
+  A.throws("T37 importState(null) is rejected", function () { importState(null); });
+  A.throws("T37 importState({}) is rejected", function () { importState({}); });
+  verbose = {
+    baseStake: "3.00", step: 0.10,
+    matches: [{
+      title: "A vs B", target: 2, mode: "FAVORITE", baseStake: "4.00",
+      booker: "Paf", showExtras: true,
+      rows: {
+        win: { odds: "1.60", stake: "", manual: false, placed: true },
+        m20: { odds: "2.40", stake: "1.20", manual: true, placed: false }
+      }
+    }]
+  };
+  norm = normalizeState(verbose);
+  A.str("T38 a verbose (full object) state normalizes", "A vs B", norm.matches[0].title);
+  A.num("T38 ... keeping the target player", 2, norm.matches[0].target);
+  A.str("T38 ... keeping the card base stake", "4.00", norm.matches[0].baseStake);
+  A.num("T38 ... keeping the day step", 0.1, norm.step);
+  A.num("T38 ... keeping the manual 2-0 stake", 1.2, parseStake(norm.matches[0].rows.m20.stake));
+  A.ok("T38 ... keeping the Pelattu flag", norm.matches[0].rows.win.placed);
+  A.ok("T38 a {state: ...} wrapper is unwrapped too",
+    normalizeState({ v: 1, state: exportState(fixtureFavorite()) }).matches.length === 1);
+  A.ok("T38 normalizeState(null) is null", normalizeState(null) === null);
+  var lsOk = false;
+  try {
+    window.localStorage.setItem("tennis-single:probe", "1");
+    lsOk = window.localStorage.getItem("tennis-single:probe") === "1";
+    window.localStorage.removeItem("tennis-single:probe");
+  } catch (e) { lsOk = false; }
+  A.ok("T39 localStorage accepts a write / read / remove cycle", lsOk, "storage blocked by the browser");
+  A.str("T39 the autosave key is versioned", "tennis-single:v1", STORE_KEY);
+  var utf = blankState();
+  utf.matches[0].title = "Virtanen - \u00D6deg\u00E5rd (\u00C4\u00E4nekoski)";
+  A.str("T39 UTF-8 titles survive the Base64 round trip",
+    "Virtanen - \u00D6deg\u00E5rd (\u00C4\u00E4nekoski)",
+    parseStateText(toBase64(JSON.stringify(exportState(utf)))).matches[0].title);
+}
+/* ---- T40..T46: the live DOM ------------------------------------------- */
+function domText(root, sel) {
+  var el = root ? root.querySelector(sel) : null;
+  return el ? String(el.textContent).trim() : "<missing>";
+}
+function domAttr(root, sel, attr) {
+  var el = root ? root.querySelector(sel) : null;
+  return el && el.getAttribute ? String(el.getAttribute(attr)) : "<missing>";
+}
+function fire(el, type) {
+  if (!el) { return false; }
+  var ev;
+  try {
+    ev = new Event(type, { bubbles: true });
+  } catch (e) {
+    ev = document.createEvent("HTMLEvents");
+    ev.initEvent(type, true, false);
+  }
+  el.dispatchEvent(ev);
+  return true;
+}
+function suiteDom(A) {
+  var app = (typeof App !== "undefined" && App) ? App : null;
+  if (!app || typeof app.load !== "function") {
+    A.ok("T40 the App module is available", false, "App is undefined");
+    return;
+  }
+  var doc = document, backup = exportState(app.state()), first, cards, card, sum, cb, stakeIn;
+  var real = "", planLine = "";
+  try {
+    app.load(fixtureUnderdog());
+    cards = doc.querySelectorAll("#matches .card");
+    A.num("T40 the demo renders two match cards", 2, cards.length);
+    A.num("T40 every card renders four settlement boxes", 4,
+      cards[0].querySelectorAll(".res-box").length);
+    A.str("T40 the boxes are labelled in order", "2-0,2-1,1-2,0-2",
+      [domAttr(cards[0], '[data-res-box="m20"]', "data-v"),
+        domAttr(cards[0], '[data-res-box="m21"]', "data-v"),
+        domAttr(cards[0], '[data-res-box="m12"]', "data-v"),
+        domAttr(cards[0], '[data-res-box="o20"]', "data-v")].join(","));
+    A.num("T40 every box is a clickable button", 4, cards[0].querySelectorAll("button.res-box").length);
+    A.str("T41 the 2-0 box renders its net (+4.40)", "+4.40 \u20AC",
+      domText(cards[0], '[data-res-box="m20"] [data-net]'));
+    A.str("T41 ... and its gross return (R 9.40)", "R 9.40 \u20AC",
+      domText(cards[0], '[data-res-box="m20"] [data-ret]'));
+    A.str("T41 the 0-2 box renders -S_tot (-5.00)", "-5.00 \u20AC",
+      domText(cards[0], '[data-res-box="o20"] [data-net]'));
+    A.ok("T41 the positive box carries the win class",
+      cards[0].querySelector('[data-res-box="m20"]').className.indexOf("win") >= 0,
+      cards[0].querySelector('[data-res-box="m20"]').className);
+    A.ok("T41 the negative box carries the bad class",
+      cards[0].querySelector('[data-res-box="o20"]').className.indexOf("bad") >= 0,
+      cards[0].querySelector('[data-res-box="o20"]').className);
+    A.str("T41 the day strip shows the 10.00 total", "10.00 \u20AC", domText(doc, "#kpiStake"));
+    A.str("T41 the day strip shows the best case (+11.60)", "+11.60 \u20AC", domText(doc, "#kpiBest"));
+    A.str("T41 the day strip shows the worst case (-10.00)", "-10.00 \u20AC", domText(doc, "#kpiWorst"));
+    A.str("T41 the day strip counts 0 of 10 staked rows", "0 / 10", domText(doc, "#kpiPlaced"));
+    sum = domText(cards[0], "[data-sum]");
+    A.ok("T41 the card footer names its own total", sum.indexOf("5.00 \u20AC") >= 0, sum);
+    A.ok("T41 ... and its unplayed rows", sum.indexOf("0/5") >= 0, sum);
+    cb = cards[0].querySelector('input[data-f="placed"][data-row="win"]');
+    cb.checked = true;
+    fire(cb, "change");
+    A.str("T42 ticking Pelattu counts the row's stake", "1.00 \u20AC", domText(doc, "#kpiPlacedEur"));
+    A.str("T42 ... and the day counter follows", "1 / 10", domText(doc, "#kpiPlaced"));
+    sum = domText(cards[0], "[data-sum]");
+    A.ok("T42 ... and the card footer says 1/5", sum.indexOf("1/5") >= 0, sum);
+    A.ok("T42 ... and 1.00 of its stake is placed", sum.indexOf("1.00 \u20AC") >= 0, sum);
+    A.ok("T43 'Tyhjennä pelatut' clears every tick", app.clearPlaced() !== false);
+    A.str("T43 ... the day counter is back to 0", "0 / 10", domText(doc, "#kpiPlaced"));
+    A.str("T43 ... and the placed money is 0.00", "0.00 \u20AC", domText(doc, "#kpiPlacedEur"));
+    A.num("T43 ... and no box stays ticked", 0,
+      doc.querySelectorAll('#matches input[data-f="placed"]:checked').length);
+    A.num("T43 ... and no box stays ticked", 0,
+      doc.querySelectorAll('#matches input[data-f="placed"]:checked').length);
+    app.addMatch();
+    A.num("T44 '+ Lisää ottelu' appends a third card", 3, doc.querySelectorAll("#matches .card").length);
+    first = doc.querySelector('[data-match="0"] .card-t').value;
+    cb = doc.querySelector('[data-match="0"] input[data-f="placed"][data-row="win"]');
+    cb.checked = true;
+    fire(cb, "change");
+    app.cloneMatch(0);
+    cards = doc.querySelectorAll("#matches .card");
+    A.num("T44 cloning a card inserts a second copy", 4, cards.length);
+    A.str("T44 ... the clone keeps the title and marks itself",
+      "Otto Virtanen - Jacob Fearnley (kopio)",
+      doc.querySelector('[data-match="1"] .card-t').value);
+    A.num("T44 ... but drops the Pelattu ticks", 0,
+      doc.querySelectorAll('[data-match="1"] input[data-f="placed"]:checked').length);
+    A.str("T44 the source card keeps its own title", "Otto Virtanen - Jacob Fearnley", first);
+    app.deleteMatch(0);
+    A.num("T44 deleting a card removes it again", 3, doc.querySelectorAll("#matches .card").length);
+    app.deleteMatch(0);
+    app.deleteMatch(0);
+    A.num("T44 the last card can never be deleted", 1, doc.querySelectorAll("#matches .card").length);
+    app.load(fixtureUnderdog());
+    card = doc.querySelector("#matches .card");
+    A.num("T45 a card exposes both play styles", 2, card.querySelectorAll('[data-act="mode"]').length);
+    A.ok("T45 switching to FAVORITE works through a real click",
+      fire(card.querySelector('[data-act="mode"][data-v="FAVORITE"]'), "click"));
+    card = doc.querySelector("#matches .card");
+    A.num("T45 FAVORITE hides the optional 1-2 / O2.5 rows", 2, card.querySelectorAll(".mk.off").length);
+    A.ok("T45 ... and offers the extras toggle", card.querySelector('[data-act="extras"]') !== null);
+    A.str("T45 ... which starts switched off", "false",
+      card.querySelector('[data-act="extras"]').getAttribute("aria-pressed"));
+    fire(card.querySelector('[data-act="extras"]'), "click");
+    card = doc.querySelector("#matches .card");
+    A.num("T45 switching the extras on reveals both rows", 0, card.querySelectorAll(".mk.off").length);
+    A.str("T45 ... and the toggle reports itself pressed", "true",
+      card.querySelector('[data-act="extras"]').getAttribute("aria-pressed"));
+    app.load(fixtureUnderdog());
+    card = doc.querySelector("#matches .card");
+    stakeIn = card.querySelector('input[data-f="stake"][data-row="win"]');
+    stakeIn.value = "3.00";
+    fire(stakeIn, "input");
+    card = doc.querySelector("#matches .card");
+    A.ok("T46 a hand-typed stake flags the row as manual",
+      card.querySelector('input[data-f="stake"][data-row="win"]').classList.contains("manual"),
+      "the manual class is missing");
+    A.str("T46 ... and the 2-0 box follows the bigger stake (+9.20)", "+9.20 \u20AC",
+      domText(card, '[data-res-box="m20"] [data-net]'));
+    A.str("T46 ... and the 2-0 gross return grows to 16.20", "R 16.20 \u20AC",
+      domText(card, '[data-res-box="m20"] [data-ret]'));
+    fire(card.querySelector('[data-act="auto"][data-row="win"]'), "click");
+    card = doc.querySelector("#matches .card");
+    A.ok("T46 the auto button clears the manual flag",
+      !card.querySelector('input[data-f="stake"][data-row="win"]').classList.contains("manual"),
+      "the manual class survived");
+    A.str("T46 ... and restores the computed stake (+4.40)", "+4.40 \u20AC",
+      domText(card, '[data-res-box="m20"] [data-net]'));
+    /* T48: the Asetukset modal really writes the ladder back into the state */
+    app.load(fixtureFavorite());
+    app.settings.open();
+    A.ok("T48 the Asetukset modal opens", !doc.getElementById("setModal").hidden,
+      "the modal stayed hidden");
+    A.num("T48 it renders the 2-0 band header plus two bands", 3,
+      doc.querySelectorAll("#bandsM20 .band").length);
+    A.num("T48 ... and the 2-1 band header plus one band", 2,
+      doc.querySelectorAll("#bandsM21 .band").length);
+    A.str("T48 the rounding select shows the stored step", "0.01", doc.getElementById("setStep").value);
+    A.str("T48 the day base stake field shows 1.00", "1.00", doc.getElementById("setStake").value);
+    doc.querySelector('[data-band="m20:0:pct"]').value = "25";
+    app.settings.apply();
+    A.ok("T48 TALLENNA closes the modal", doc.getElementById("setModal").hidden,
+      "the modal stayed open");
+    A.num("T48 a 25 % band restakes 2-0 at 0.25", 0.25,
+      parseFloat(doc.querySelector('[data-match="0"] input[data-f="stake"][data-row="m20"]').value));
+    A.num("T48 ... and the state keeps the new share", 25, app.state().ladder.m20[0].pct);
+    app.settings.open();
+    doc.getElementById("setStep").value = "0.10";
+    app.settings.apply();
+    A.num("T48 switching the step to 0.10 is stored", 0.1, app.state().step);
+    app.settings.open();
+    app.settings.reset();
+    app.settings.apply();
+    A.num("T48 PALAUTA OLETUKSET restores the 50 % band", 50, app.state().ladder.m20[0].pct);
+    A.num("T48 ... and the 0.01 step", 0.01, app.state().step);
+    /* T58: the per-row verdict (Avoin -> Osuma -> Huti -> Avoin) */
+    app.load(fixtureUnderdog());
+    card = doc.querySelector("#matches .card");
+    A.num("T58 a fresh card renders five verdict buttons", 5,
+      card.querySelectorAll(".mk-res").length);
+    A.num("T58 ... and none of them is marked", 0,
+      card.querySelectorAll(".mk-res.hit, .mk-res.miss").length);
+    A.str("T58 ... so every row shows the Avoin dash", "\u2013,\u2013,\u2013,\u2013,\u2013",
+      [domText(card, '[data-act="mark"][data-row="win"]'),
+        domText(card, '[data-act="mark"][data-row="m20"]'),
+        domText(card, '[data-act="mark"][data-row="m21"]'),
+        domText(card, '[data-act="mark"][data-row="m12"]'),
+        domText(card, '[data-act="mark"][data-row="o25"]')].join(","));
+    A.ok("T58 the row verdict is a real button",
+      fire(card.querySelector('[data-act="mark"][data-row="win"]'), "click"));
+    card = doc.querySelector("#matches .card");
+    A.str("T58 one click marks that row an Osuma", MARK_HIT, app.state().matches[0].rows.win.mark);
+    A.ok("T58 ... tinting its button green",
+      card.querySelector('[data-act="mark"][data-row="win"]').className.indexOf("hit") >= 0,
+      card.querySelector('[data-act="mark"][data-row="win"]').className);
+    A.str("T58 ... and showing the tick", "\u2713",
+      domText(card, '[data-act="mark"][data-row="win"]'));
+    A.str("T58 ... and the single row alone feeds the day net", "+2.40 \u20AC",
+      domText(doc, "#kpiRealized"));
+    A.ok("T58 ... so the realised line names one row",
+      domText(card, "[data-real]").indexOf("Toteutunut (1 rivi)") === 0, domText(card, "[data-real]"));
+    fire(card.querySelector('[data-act="mark"][data-row="win"]'), "click");
+    card = doc.querySelector("#matches .card");
+    A.str("T58 a second click turns it into a Huti", MARK_MISS, app.state().matches[0].rows.win.mark);
+    A.ok("T58 ... tinting its button red",
+      card.querySelector('[data-act="mark"][data-row="win"]').className.indexOf("miss") >= 0,
+      card.querySelector('[data-act="mark"][data-row="win"]').className);
+    A.str("T58 ... and showing the cross", "\u2715",
+      domText(card, '[data-act="mark"][data-row="win"]'));
+    A.str("T58 ... so the day net drops to -1.00", "-1.00 \u20AC", domText(doc, "#kpiRealized"));
+    fire(card.querySelector('[data-act="mark"][data-row="win"]'), "click");
+    card = doc.querySelector("#matches .card");
+    A.str("T58 a third click clears the row again", "", app.state().matches[0].rows.win.mark);
+    A.ok("T58 ... hiding the realised line", doc.querySelector("[data-real]").hidden);
+    A.str("T58 ... and returning the day net to 0.00", "0.00 \u20AC", domText(doc, "#kpiRealized"));
+    /* T58: the settlement matrix is the quick pick - it fills every row at once */
+    A.ok("T58 the 2-1 box is a real button",
+      fire(card.querySelector('[data-res-box="m21"]'), "click"));
+    card = doc.querySelector("#matches .card");
+    A.num("T58 clicking 2-1 marks exactly that box", 1, card.querySelectorAll(".res-box.sel").length);
+    A.str("T58 ... writes Osuma on the three hit rows", "O,O,O",
+      [app.state().matches[0].rows.win.mark, app.state().matches[0].rows.m21.mark,
+        app.state().matches[0].rows.o25.mark].join(","));
+    A.str("T58 ... and Huti on the two losers", "H,H",
+      [app.state().matches[0].rows.m20.mark, app.state().matches[0].rows.m12.mark].join(","));
+    A.str("T58 ... so the day KPI shows +7.00", "+7.00 \u20AC", domText(doc, "#kpiRealized"));
+    A.str("T58 ... with five of ten rows settled", "5/10 kuitattu \u00B7 5 avoinna",
+      domText(doc, "#kpiRealizedSub"));
+    real = domText(card, "[data-real]");
+    A.ok("T58 the card prints the realised result line",
+      real.indexOf("Toteutunut (5 rivi") === 0, real);
+    A.ok("T58 ... with the stake, the return and the net",
+      real.indexOf("5.00") >= 0 && real.indexOf("12.00") >= 0 && real.indexOf("7.00") >= 0, real);
+    A.ok("T58 ... and the realised line is tinted green",
+      card.querySelector("[data-real]").className.indexOf("is-win") >= 0,
+      card.querySelector("[data-real]").className);
+    /* T59: clearing again, the 0-2 quick pick and the hand-marked override */
+    fire(card.querySelector('[data-res-box="m21"]'), "click");
+    card = doc.querySelector("#matches .card");
+    A.str("T59 clicking the same box again clears it", "null", String(app.state().matches[0].result));
+    A.num("T59 ... and every row verdict with it", 0,
+      card.querySelectorAll(".mk-res.hit, .mk-res.miss").length);
+    A.ok("T59 ... hiding the realised line again", doc.querySelector("[data-real]").hidden);
+    A.str("T59 ... so the day net returns to 0.00", "0.00 \u20AC", domText(doc, "#kpiRealized"));
+    fire(card.querySelector('[data-res-box="o20"]'), "click");
+    card = doc.querySelector("#matches .card");
+    A.str("T59 the 0-2 box marks every row a Huti", "H,H,H,H,H",
+      [app.state().matches[0].rows.win.mark, app.state().matches[0].rows.m20.mark,
+        app.state().matches[0].rows.m21.mark, app.state().matches[0].rows.m12.mark,
+        app.state().matches[0].rows.o25.mark].join(","));
+    A.str("T59 ... and the day KPI turns negative (-5.00)",
+      "-5.00 \u20AC", domText(doc, "#kpiRealized"));
+    A.ok("T59 ... and the KPI card is tinted red",
+      doc.getElementById("kpiRealizedKpi").className.indexOf("red") >= 0,
+      doc.getElementById("kpiRealizedKpi").className);
+    fire(card.querySelector('[data-act="mark"][data-row="win"]'), "click");
+    card = doc.querySelector("#matches .card");
+    A.str("T59 a hand-marked row clears the quick pick", "null",
+      String(app.state().matches[0].result));
+    A.num("T59 ... so no box stays selected", 0, card.querySelectorAll(".res-box.sel").length);
+    A.str("T59 ... while the other rows keep their verdicts", "H,H,H,H",
+      [app.state().matches[0].rows.m20.mark, app.state().matches[0].rows.m21.mark,
+        app.state().matches[0].rows.m12.mark, app.state().matches[0].rows.o25.mark].join(","));
+    A.str("T59 ... and the cleared row leaves the realised book (-4.00)",
+      "-4.00 \u20AC", domText(doc, "#kpiRealized"));
+    A.num("T59 the global HUTI / AVOIN chips are gone", 0,
+      doc.querySelectorAll("#matches .res-actions").length);
+    /* T59: the stake-mode selector and its plan line */
+    app.load(fixtureFavorite());
+    card = doc.querySelector("#matches .card");
+    A.ok("T59 the plan line is hidden in RULES mode", card.querySelector("[data-plan]").hidden);
+    A.ok("T59 the Optimaalinen button is a real toggle", fire(
+      card.querySelector('[data-act="stakemode"][data-v="OPTIMAL"]'), "click"));
+    card = doc.querySelector("#matches .card");
+    A.str("T59 ... the state switches to OPTIMAL", "OPTIMAL", app.state().matches[0].stakeMode);
+    A.ok("T59 ... the plan line is published", !card.querySelector("[data-plan]").hidden);
+    planLine = domText(card, "[data-plan]");
+    A.ok("T59 ... naming the dutching rows and their equal return",
+      planLine.indexOf("Dutching") === 0 && planLine.indexOf("rivi") > 0, planLine);
+    A.str("T59 ... the Voitto row now carries a stake too", "0.69",
+      card.querySelector('[data-row="win"] input[data-f="stake"]').value);
+    A.str("T59 ... next to 2-0 at 0.19", "0.19",
+      card.querySelector('[data-row="m20"] input[data-f="stake"]').value);
+    A.str("T59 ... and 2-1 at 0.12", "0.12",
+      card.querySelector('[data-row="m21"] input[data-f="stake"]').value);
+    A.ok("T59 ... and the budget field replaces the base field",
+      domText(card, ".card-b .fld span").indexOf("Kokonaispanos") === 0,
+      domText(card, ".card-b .fld span"));
+  } catch (e) {
+    A.ok("T40..T59 the DOM suite ran end to end", false, e && e.message ? e.message : String(e));
+  }
+  try {
+    app.load(importState(backup));
+    A.ok("T47 the DOM suite restores the state it found", true);
+  } catch (e2) {
+    A.ok("T47 the DOM suite restores the state it found", false, e2 && e2.message);
+  }
+}
+/* ---- T49: the removed BOOKKERI field ----------------------------------- */
+function suiteScrub(A) {
+  var st = blankState(), m = st.matches[0], back, json, verbose;
+  A.ok("T49 a fresh card carries no booker property", !hasProp(m, "booker"));
+  A.str("T49 ... an empty dutching budget instead", "", m.totalStake);
+  A.str("T49 ... a card starts on the RULES engine", "RULES", stakeModeOf(m));
+  A.str("T49 ... and an open scoreline", "null", String(m.result));
+  /* a payload written by the previous release still carries "bk" */
+  json = '{"v":1,"bs":"1.00","st":"0.01","m":[{"t":"A - B","g":1,"md":"U","bs":"","bk":"B365",' +
+    '"ex":0,"r":[["2.00","",0,0],["3.00","",0,0],["4.00","",0,0],["5.00","",0,0],["1.90","",0,0]]}]}';
+  st = parseStateText(json);
+  A.num("T49 a legacy payload with bk still imports", 1, st.matches.length);
+  A.ok("T49 ... and its booker tag is dropped", !hasProp(st.matches[0], "booker"));
+  A.str("T49 ... while the title survives", "A - B", st.matches[0].title);
+  A.str("T49 ... and the odds survive", "3.00", st.matches[0].rows.m20.odds);
+  back = exportState(st);
+  A.ok("T49 the exported payload no longer carries bk", !hasProp(back.m[0], "bk"));
+  A.ok("T49 ... but it does carry sm / ts / rs",
+    hasProp(back.m[0], "sm") && hasProp(back.m[0], "ts") && hasProp(back.m[0], "rs"));
+  verbose = normalizeState({ matches: [{ title: "A vs B", booker: "Paf", target: 1,
+    rows: { win: { odds: "2.00" } } }] });
+  A.ok("T49 the verbose importer drops a stray booker key too",
+    !hasProp(verbose.matches[0], "booker"));
+  A.str("T49 ... and keeps the verbose title", "A vs B", verbose.matches[0].title);
+  A.num("T49 a stale booker never reaches the engine result", 1, computeState(st).count);
+  A.num("T49 ... nor the stake", 5, computeState(st).total);
+  A.num("T49 the live card renders no booker input", 0,
+    document.querySelectorAll('[data-f="booker"]').length);
+  A.num("T49 ... but exactly one stake field per card",
+    document.querySelectorAll("#matches .card").length,
+    document.querySelectorAll('#matches [data-f="base"], #matches [data-f="total"]').length);
+}
+
+/* ---- T50..T55: the optimal (dutching) solver --------------------------- */
+function dutchFixture(mode, odds, budget, step) {
+  var st = blankState(), m = st.matches[0], k;
+  st.step = step || 0.01;
+  m.mode = mode;
+  m.stakeMode = "OPTIMAL";
+  m.totalStake = budget;
+  for (k in odds) {
+    if (hasProp(odds, k) && m.rows[k]) { m.rows[k].odds = odds[k]; }
+  }
+  return { st: st, m: m };
+}
+function isStepValue(v, step) {
+  var ticks = Number(v) / step;
+  return Math.abs(ticks - Math.round(ticks)) < 1e-6;
+}
+/* the smallest stake of a plan / the sum of its rows: the two invariants the
+ * dutching solver has to keep are "every row funded" and "budget exact" */
+function minPlanStake(plan) {
+  var m = Infinity, i;
+  for (i = 0; i < plan.entries.length; i++) { if (plan.entries[i].stake < m) { m = plan.entries[i].stake; } }
+  return isFinite(m) ? m : 0;
+}
+function planSum(plan) {
+  var s = 0, i;
+  for (i = 0; i < plan.entries.length; i++) { s = r2(s + plan.entries[i].stake); }
+  return s;
+}
+function suiteDutch(A) {
+  var f, plan, res;
+  /* ---- T50: FAVORITE - Voitto covers the budget, 2-0 / 2-1 levelled --- */
+  f = dutchFixture("FAVORITE", { win: "1.45", m20: "2.60", m21: "4.40" }, "2.00", 0.01);
+  plan = dutchPlan(f.st, f.m);
+  res = computeMatch(f.st, f.m);
+  A.num("T50 every priced row is funded (three rows)", 3, plan.entries.length);
+  A.num("T50 ... and all three are staked", 3, res.stakedCount);
+  A.str("T50 the levelled scorelines are 2-0 and 2-1", "m20,m21", plan.covered.join(","));
+  A.num("T50 Voitto carries the break-even 1.38", 1.38, res.lines.win.stake);
+  A.num("T50 2-0 carries 0.39", 0.39, res.lines.m20.stake);
+  A.num("T50 2-1 carries 0.23", 0.23, res.lines.m21.stake);
+  A.ok("T50 no row is parked at 0.00", minPlanStake(plan) > 0, minPlanStake(plan));
+  A.ok("T50 a single Voitto bet already returns the 2.00 budget",
+    res.lines.win.stake * 1.45 >= 2 - 1e-9, res.lines.win.stake * 1.45);
+  A.num("T50 the stakes sum exactly to the 2.00 budget", 2, res.total);
+  A.num("T50 ... and so does the plan itself", 2, planSum(plan));
+  A.num("T50 2-0 returns 3.01", 3.01, res.outcomes[0].ret, 0.0001);
+  A.num("T50 2-1 returns 3.01", 3.01, res.outcomes[1].ret, 0.0001);
+  A.ok("T50 the equal returns stay inside one step per leg", plan.equal,
+    plan.spread + " > " + plan.tolerance);
+  A.num("T50 ... the spread is 0.00", 0, plan.spread, 0.0001);
+  A.ok("T50 the balance is profitable", plan.profitable);
+  A.num("T50 ... so the net is +1.01", 1.01, plan.net, 0.011);
+  A.ok("T50 all three stakes are whole 0.01 steps",
+    isStepValue(res.lines.win.stake, 0.01) && isStepValue(res.lines.m20.stake, 0.01) &&
+    isStepValue(res.lines.m21.stake, 0.01));
+  A.num("T50 the plan keeps its own ticks", 200, plan.ticks);
+  A.str("T50 ... and it was solved as a levelled card", "level", plan.strategy);
+  A.str("T50 ... over the two set-score boxes", "m20,m21", plan.levelled.join(","));
+  A.ok("T50 ... with no unlevelled warning", plan.warnings.indexOf("unlevel") < 0,
+    plan.warnings.join("|"));
+  /* a price this short cannot carry the budget alone: 50 % weighted share */
+  f = dutchFixture("FAVORITE", { win: "1.10", m20: "2.60", m21: "4.40" }, "2.00", 0.01);
+  plan = dutchPlan(f.st, f.m);
+  res = computeMatch(f.st, f.m);
+  A.num("T50 a 1.10 Voitto falls back to the 50 % share (1.00)", 1, res.lines.win.stake);
+  A.num("T50 ... 2-0 takes 0.63", 0.63, res.lines.m20.stake);
+  A.num("T50 ... and 2-1 still takes 0.37", 0.37, res.lines.m21.stake);
+  A.ok("T50 ... so every row keeps a positive stake", minPlanStake(plan) > 0, minPlanStake(plan));
+  A.num("T50 ... and the budget is still spent exactly", 2, res.total);
+  /* ---- T51: UNDERDOG - all five rows, 2-0 / 2-1 / 1-2 levelled ------- */
+  f = dutchFixture("UNDERDOG",
+    { win: "3.40", m20: "6.00", m21: "6.50", m12: "4.20", o25: "2.10" }, "5.00", 0.01);
+  plan = dutchPlan(f.st, f.m);
+  res = computeMatch(f.st, f.m);
+  A.num("T51 all five priced rows are funded", 5, plan.entries.length);
+  A.num("T51 ... and all five are staked", 5, res.stakedCount);
+  A.str("T51 ... 2-0, 2-1 and 1-2", "m20,m21,m12", plan.covered.join(","));
+  A.num("T51 Voitto carries 1.11", 1.11, res.lines.win.stake);
+  A.num("T51 O2.5 carries 1.79", 1.79, res.lines.o25.stake);
+  A.num("T51 2-0 carries 0.80", 0.80, res.lines.m20.stake);
+  A.num("T51 2-1 carries 0.16", 0.16, res.lines.m21.stake);
+  A.num("T51 1-2 carries 1.14", 1.14, res.lines.m12.stake);
+  A.ok("T51 Voitto and O2.5 are never dropped to 0.00",
+    res.lines.win.stake > 0 && res.lines.o25.stake > 0,
+    res.lines.win.stake + "/" + res.lines.o25.stake);
+  A.num("T51 the stakes sum exactly to the 5.00 budget", 5, res.total);
+  A.num("T51 ... and so does the plan", 5, planSum(plan));
+  A.num("T51 2-0 returns 8.57", 8.57, res.outcomes[0].ret, 0.0001);
+  A.num("T51 2-1 returns 8.57", 8.57, res.outcomes[1].ret, 0.0001);
+  A.num("T51 1-2 returns 8.55", 8.55, res.outcomes[2].ret, 0.0001);
+  A.ok("T51 all three returns are levelled", plan.equal,
+    plan.spread + " > " + plan.tolerance);
+  A.num("T51 the spread is at most 0.03", 0.02, plan.spread, 0.0001);
+  A.num("T51 the equalised return is ~8.56", 8.56, plan.ret, 0.03);
+  A.ok("T51 the underdog balance is profitable", plan.profitable);
+  A.ok("T51 every stake is a whole 0.01 step",
+    isStepValue(res.lines.win.stake, 0.01) && isStepValue(res.lines.o25.stake, 0.01) &&
+    isStepValue(res.lines.m20.stake, 0.01) && isStepValue(res.lines.m21.stake, 0.01) &&
+    isStepValue(res.lines.m12.stake, 0.01));
+  A.str("T51 the five-row card is solved as a levelled card", "level", plan.strategy);
+  A.str("T51 ... over all three set-score boxes", "m20,m21,m12", plan.levelled.join(","));
+  /* ---- T52: the uncovered 0-2 box still loses the budget ------------ */
+  A.num("T52 the 0-2 box loses the whole budget", -5, res.outcomes[3].net);
+  A.str("T52 ... and stays red", "bad", res.outcomes[3].tone);
+  A.str("T52 while all three covered boxes are green", "win,win,win",
+    [res.outcomes[0].tone, res.outcomes[1].tone, res.outcomes[2].tone].join(","));
+  f = dutchFixture("FAVORITE", { win: "1.45", m20: "2.60", m21: "4.40" }, "2.00", 0.10);
+  plan = dutchPlan(f.st, f.m);
+  res = computeMatch(f.st, f.m);
+  A.num("T52 a 0.10 step still spends the budget exactly", 2, res.total);
+  A.ok("T52 ... in whole 0.10 steps",
+    isStepValue(res.lines.win.stake, 0.1) && isStepValue(res.lines.m20.stake, 0.1) &&
+    isStepValue(res.lines.m21.stake, 0.1));
+  A.ok("T52 ... and still funds every row", minPlanStake(plan) >= 0.1 - 1e-9, minPlanStake(plan));
+  /* a FAVORITE card with the optional rows switched on is a five-row card too */
+  f = dutchFixture("FAVORITE",
+    { win: "1.60", m20: "3.20", m21: "5.50", m12: "4.60", o25: "1.95" }, "4.00", 0.01);
+  f.m.showExtras = true;
+  plan = dutchPlan(f.st, f.m);
+  res = computeMatch(f.st, f.m);
+  A.num("T52 FAVORITE with the extras shown funds all five rows", 5, plan.funded);
+  A.num("T52 ... spending the 4.00 budget to the cent", 4, res.total);
+  A.ok("T52 ... with every row positive", minPlanStake(plan) > 0, minPlanStake(plan));
+  /* ---- T53: an unprofitable balance is reported ---------------------- */
+  f = dutchFixture("FAVORITE", { m20: "1.70", m21: "2.10" }, "2.00", 0.01);
+  plan = dutchPlan(f.st, f.m);
+  res = computeMatch(f.st, f.m);
+  A.num("T53 2-0 carries 1.11", 1.11, res.lines.m20.stake);
+  A.num("T53 2-1 carries 0.89", 0.89, res.lines.m21.stake);
+  A.num("T53 the budget is still spent exactly", 2, res.total);
+  A.ok("T53 the plan reports the shortfall", !plan.profitable);
+  A.num("T53 ... as a negative equalised net", -0.12, plan.net, 0.02);
+  A.ok("T53 the two returns are still levelled", plan.equal,
+    plan.spread + " > " + plan.tolerance);
+  /* ---- T54: a card that only priced Voitto --------------------------- */
+  f = dutchFixture("FAVORITE", { win: "1.90" }, "2.00", 0.01);
+  plan = dutchPlan(f.st, f.m);
+  res = computeMatch(f.st, f.m);
+  A.num("T54 with only Voitto there is one leg to fund", 1, plan.entries.length);
+  A.str("T54 ... and it is the Voitto row", "win", plan.entries[0].key);
+  A.num("T54 the whole budget goes on that leg", 2, res.lines.win.stake);
+  A.num("T54 both scorelines return 3.80 (2-0)", 3.8, res.outcomes[0].ret, 0.0001);
+  A.num("T54 ... and 3.80 again for 2-1", 3.8, res.outcomes[1].ret, 0.0001);
+  A.ok("T54 ... with no unfunded row to report",
+    plan.warnings.indexOf("clamped:win") < 0, plan.warnings.join("|"));
+  A.num("T54 the unpriced 2-0 / 2-1 rows are reported as missing", 2,
+    [plan.warnings.indexOf("missing:m20") >= 0, plan.warnings.indexOf("missing:m21") >= 0]
+      .filter(Boolean).length);
+  /* ---- T55: empty cards, tiny budgets, the degraded split ------------- */
+  f = dutchFixture("FAVORITE", {}, "2.00", 0.01);
+  plan = dutchPlan(f.st, f.m);
+  A.num("T55 a card without odds covers nothing", 0, plan.entries.length);
+  A.ok("T55 ... flagged as no-odds", plan.warnings.indexOf("no-odds") >= 0, plan.warnings.join("|"));
+  A.num("T55 ... with one 'missing' note per visible row", 3, plan.warnings.length - 1);
+  A.num("T55 ... and stakes nothing at all", 0, computeMatch(f.st, f.m).total);
+  f = dutchFixture("FAVORITE", { win: "1.45", m20: "2.60", m21: "4.40" }, "0.20", 0.10);
+  plan = dutchPlan(f.st, f.m);
+  res = computeMatch(f.st, f.m);
+  A.num("T55 a 0.20 budget at a 0.10 step is two ticks", 0.2, plan.budget, 1e-9);
+  A.num("T55 ... so two of the three rows can be funded", 2, plan.funded);
+  A.num("T55 ... Voitto takes one tick (0.10)", 0.1, res.lines.win.stake, 1e-9);
+  A.num("T55 ... 2-0 the other (0.10)", 0.1, res.lines.m20.stake, 1e-9);
+  A.zero("T55 ... and 2-1 is left at 0.00", res.lines.m21.stake);
+  A.ok("T55 ... which is reported as a clamp",
+    plan.warnings.indexOf("clamped:m21") >= 0, plan.warnings.join("|"));
+  A.num("T55 ... but the budget is spent exactly", 0.2, res.total, 1e-9);
+  f = dutchFixture("UNDERDOG", { m20: "6.00", m21: "6.50", m12: "4.20" }, "0.10", 0.10);
+  plan = dutchPlan(f.st, f.m);
+  res = computeMatch(f.st, f.m);
+  A.num("T55 a budget of one tick funds one row", 1, plan.funded);
+  A.ok("T55 ... and says which rows it could not fund",
+    plan.warnings.length >= 1, plan.warnings.join("|"));
+  A.num("T55 ... staking the single affordable tick", 0.1, res.total, 1e-9);
+  A.num("T55 ... on the longest price of the set", 0.1, res.lines.m12.stake, 1e-9);
+  A.zero("T55 ... leaving the other two at 0.00", res.lines.m20.stake + res.lines.m21.stake);
+  f = dutchFixture("FAVORITE", { win: "1.45", m20: "2.60", m21: "4.40" }, "", 0.01);
+  plan = dutchPlan(f.st, f.m);
+  A.num("T55 a blank budget inherits the 1.00 day base", 1, plan.budget, 1e-9);
+  A.num("T55 ... and is spent exactly", 1, computeMatch(f.st, f.m).total, 1e-9);
+  A.ok("T55 ... with every row funded", minPlanStake(plan) > 0, minPlanStake(plan));
+  /* only the two shared legs: the rows are still funded, but 2-1 must return
+   * twice 2-0, so the plan says so instead of pretending to be levelled */
+  f = dutchFixture("UNDERDOG", { win: "1.71", o25: "2.11" }, "18.70", 0.10);
+  plan = dutchPlan(f.st, f.m);
+  res = computeMatch(f.st, f.m);
+  A.str("T55 two shared legs fall back to the flat split", "plain", plan.strategy);
+  A.num("T55 ... both of them funded", 2, plan.funded);
+  A.num("T55 ... spending the 18.70 budget", 18.7, res.total, 1e-9);
+  A.ok("T55 ... and reporting that the scorelines cannot be levelled",
+    plan.warnings.indexOf("unlevel") >= 0, plan.warnings.join("|"));
+  A.str("T55 ... with every box the two legs reach", "m20,m21,m12", plan.covered.join(","));
+}
+
+/* ---- T56..T57: the realised book (per-row Osuma / Huti) ---------------- */
+function suiteResult(A) {
+  var st = fixtureSettled(), day = computeState(st), r0 = day.matches[0].realized;
+  var r1 = day.matches[1].realized, open, dayOpen, payload, L = day.matches[0].lines;
+  A.str("T56 a quick-picked card keeps its scoreline", "2-1", String(st.matches[0].result));
+  A.str("T56 ... and the other one is a Huti", "0-2", String(st.matches[1].result));
+  A.ok("T56 the settled card reports a realised book", r0 !== null);
+  A.num("T56 ... over all five rows", 5, r0.marked);
+  A.num("T56 ... staking the whole 5.00", 5, r0.stake);
+  A.num("T56 ... returning 3.40 + 6.50 + 2.10 = 12.00", 12, r0.ret);
+  A.num("T56 ... netting +7.00", 7, r0.net);
+  A.str("T56 ... and flagged green", "win", r0.tone);
+  A.str("T56 the hit rows are Voitto, 2-1 and O2.5", "win,m21,o25", r0.hits.join(","));
+  A.str("T56 the missed rows are 2-0 and 1-2", "m20,m12", r0.misses.join(","));
+  A.num("T56 ... leaving no row open", 0, r0.open);
+  A.str("T56 the row verdicts ride on the lines", "O,O,O,H,H",
+    [L.win.mark, L.m21.mark, L.o25.mark, L.m20.mark, L.m12.mark].join(","));
+  A.num("T56 the 0-2 card returns nothing", 0, r1.ret);
+  A.num("T56 ... and loses its 5.00", -5, r1.net);
+  A.str("T56 ... flagged red", "bad", r1.tone);
+  A.num("T56 ... with every row marked a Huti", 5, r1.marked);
+  A.num("T56 the day realised stake is 10.00", 10, day.realizedStake);
+  A.num("T56 the day realised return is 12.00", 12, day.realizedRet);
+  A.num("T56 the day realised net is +2.00", 2, day.realizedNet);
+  A.num("T56 ... over ten settled rows", 10, day.markedRows);
+  A.num("T56 ... with both cards settled", 2, day.settled);
+  A.num("T56 ... and none open", 0, day.open);
+  A.num("T56 an unmarked day settles nothing", 0, computeState(fixtureUnderdog()).settled);
+  /* ---- T57: partial settlement only counts the decided rows ---------- */
+  open = fixtureUnderdog();
+  dayOpen = computeState(open);
+  A.num("T57 an unmarked day leaves the realised net at 0.00", 0, dayOpen.realizedNet);
+  A.num("T57 ... and counts every card as open", 2, dayOpen.open);
+  A.num("T57 ... with ten rows still open", 10, dayOpen.openRows);
+  open.matches[0].rows.win.mark = MARK_HIT;
+  A.num("T57 one Osuma row moves its card into the settled book", 1, computeState(open).settled);
+  A.num("T57 ... leaving the other open", 1, computeState(open).open);
+  A.num("T57 ... and only that row's stake counts (1.00)", 1, computeState(open).realizedStake);
+  A.num("T57 ... with a return of 3.40", 3.40, computeState(open).realizedRet);
+  A.num("T57 ... so the day net is +2.40", 2.4, computeState(open).realizedNet);
+  open.matches[0].rows.m20.mark = MARK_MISS;
+  A.num("T57 a Huti row adds its stake but no return", 2, computeState(open).realizedStake);
+  A.num("T57 ... so the net drops to +1.40", 1.4, computeState(open).realizedNet);
+  open.matches[0].rows.win.mark = "";
+  A.num("T57 clearing a mark removes it again", 1, computeState(open).markedRows);
+  A.str("T57 a bogus scoreline is normalised away", "null", String(resultOf("3-1")));
+  A.str("T57 an empty scoreline means Avoin", "null", String(resultOf("")));
+  A.str("T57 ... and a real one is accepted", "1-2", resultOf("1-2"));
+  A.str("T57 the payload round-trips the marked scoreline", "2-1",
+    importState(exportState(st)).matches[0].result);
+  payload = exportState(st);
+  A.str("T57 ... as a compact rs value", "0-2", payload.m[1].rs);
+  A.str("T57 ... and the row verdicts travel in the payload", "O,H",
+    payload.m[0].r[0][4] + "," + payload.m[0].r[1][4]);
+  A.str("T57 a payload with a bogus rs imports as Avoin", "null",
+    String(importState({ m: [{ rs: "9-9" }] }).matches[0].result));
+  A.num("T57 the realised net survives the round trip", 2,
+    computeState(importState(exportState(st))).realizedNet);
+  A.num("T57 an old four-cell payload imports every row as Avoin", 0,
+    computeState(importState({ m: [{ r: [["2.00", "", 0, 1]] }] })).markedRows);
+}
+
+/* ---- T60..T62: the engine-level Osuma / Huti / Avoin verdict ------------ */
+function suiteMarks(A) {
+  var st = blankState(), m = st.matches[0], res, marks, keys = C.ROWS.slice(0), i, q, out;
+  st.baseStake = "1.00";
+  A.str("T60 markOf('O') is an Osuma", MARK_HIT, markOf("O"));
+  A.str("T60 markOf('osuma') is an Osuma", MARK_HIT, markOf("osuma"));
+  A.str("T60 markOf(1) folds to an Osuma", MARK_HIT, markOf(1));
+  A.str("T60 markOf('H') is a Huti", MARK_MISS, markOf("H"));
+  A.str("T60 markOf('huti') is a Huti", MARK_MISS, markOf("huti"));
+  A.str("T60 markOf(2) folds to a Huti", MARK_MISS, markOf(2));
+  A.str("T60 markOf('') is an Avoin row", "", markOf(""));
+  A.str("T60 markOf(junk) is an Avoin row", "", markOf("xyz"));
+  A.str("T60 the Avoin glyph is a dash", "\u2013", markGlyph(""));
+  A.str("T60 the Osuma glyph is a tick", "\u2713", markGlyph(MARK_HIT));
+  A.str("T60 the Huti glyph is a cross", "\u2715", markGlyph(MARK_MISS));
+  A.str("T60 markName spells the three states out", "AVOIN,OSUMA,HUTI",
+    markName("") + "," + markName(MARK_HIT) + "," + markName(MARK_MISS));
+  marks = marksForResult("2-0");
+  A.str("T61 a 2-0 quick pick hits Voitto and 2-0", "O,O,H,H,H",
+    [marks.win, marks.m20, marks.m21, marks.m12, marks.o25].join(","));
+  marks = marksForResult("2-1");
+  A.str("T61 a 2-1 quick pick hits Voitto, 2-1 and O2.5", "O,H,O,H,O",
+    [marks.win, marks.m20, marks.m21, marks.m12, marks.o25].join(","));
+  marks = marksForResult("1-2");
+  A.str("T61 a 1-2 quick pick hits 1-2 and O2.5", "H,H,H,O,O",
+    [marks.win, marks.m20, marks.m21, marks.m12, marks.o25].join(","));
+  marks = marksForResult("0-2");
+  A.str("T61 a 0-2 quick pick misses every row", "H,H,H,H,H",
+    [marks.win, marks.m20, marks.m21, marks.m12, marks.o25].join(","));
+  q = marksForResult("9-9");
+  out = [];
+  for (i = 0; i < keys.length; i++) { out.push(q[keys[i]]); }
+  A.str("T61 an unknown scoreline leaves every row alone", ",,,,", out.join(","));
+  /* ---- T62: the per-row maths of one card --------------------------- */
+  m.rows.win.odds = "2.00"; m.rows.m20.odds = "5.00"; m.rows.m21.odds = "6.00";
+  m.rows.m12.odds = "4.00"; m.rows.o25.odds = "2.00";
+  res = computeMatch(st, m);
+  A.num("T62 a fresh card settles nothing", 0, res.markedCount);
+  A.ok("T62 ... and reports no realised book", res.realized === null);
+  A.num("T62 ... while all five rows are open", 5, res.openCount);
+  m.rows.win.mark = MARK_HIT;
+  res = computeMatch(st, m);
+  A.num("T62 one Osuma row settles one row", 1, res.realized.marked);
+  A.num("T62 ... staking its own 1.00", 1, res.realized.stake);
+  A.num("T62 ... returning stake x odds = 2.00", 2, res.realized.ret);
+  A.num("T62 ... so the net is +1.00", 1, res.realized.net);
+  A.str("T62 ... tinted green", "win", res.realized.tone);
+  A.num("T62 ... and four rows stay open", 4, res.realized.open);
+  A.ok("T62 the settled row is flagged on its line", res.lines.win.settled);
+  A.ok("T62 ... while the others are not", !res.lines.m20.settled);
+  m.rows.o25.mark = MARK_MISS;
+  res = computeMatch(st, m);
+  A.num("T62 a Huti row is counted too", 2, res.realized.marked);
+  A.num("T62 ... its stake still counts (2.00)", 2, res.realized.stake);
+  A.num("T62 ... but it returns nothing (2.00)", 2, res.realized.ret);
+  A.num("T62 ... so the net is 0.00", 0, res.realized.net);
+  A.str("T62 ... tinted neutral", "zero", res.realized.tone);
+  m.rows.win.mark = ""; m.rows.o25.mark = "";
+  m.rows.m21.odds = "";
+  m.rows.m21.mark = MARK_HIT;
+  A.num("T62 a marked row without a price settles nothing", 0,
+    computeMatch(st, m).markedCount);
+  m.rows.m21.mark = "";
+  A.ok("T62 an unmarked card is back to Avoin", computeMatch(st, m).realized === null);
+  m.rows.m12.odds = "1.00"; m.rows.m12.mark = MARK_HIT;
+  A.num("T62 a 1.00 price (no stake) cannot settle either", 0,
+    computeMatch(st, m).markedCount);
+  m.rows.m12.odds = "4.00"; m.rows.m12.mark = "";
+  m.rows.m21.odds = "6.00";
+  A.num("T62 the untouched card still stakes five rows", 5, computeMatch(st, m).stakedCount);
+}
+
+/* ---- 7. THE APPLICATION ------------------------------------------------ */
+var App = (function () {
+  var store = loadStore();
+  var state = (store && store.state) || blankState();
+  var day = computeState(state);
+  var saveTimer = 0;
+  var PROBE = false;
+  var syncFormat = "b64";
+
+  function $(id) { return document.getElementById(id); }
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, function (ch) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[ch];
+    });
+  }
+  function setStatus(msg, cls) {
+    var el = $("status");
+    if (!el) { return; }
+    el.textContent = msg;
+    el.className = cls || "";
+  }
+
+  /* ---- persistence (localStorage, 250 ms debounce) --------------------- */
+  function loadStore() {
+    try {
+      var raw = window.localStorage.getItem(STORE_KEY);
+      if (!raw) { return null; }
+      var obj = JSON.parse(raw);
+      var st = normalizeState(obj && obj.state ? obj.state : obj);
+      if (!st) { return null; }
+      return { state: st };
+    } catch (e) { return null; }
+  }
+  function persist(immediate) {
+    if (saveTimer) { clearTimeout(saveTimer); saveTimer = 0; }
+    var write = function () {
+      try {
+        window.localStorage.setItem(STORE_KEY,
+          JSON.stringify({ v: C.VERSION, state: exportState(state) }));
+        return true;
+      } catch (e) { return false; }
+    };
+    if (immediate) { return write(); }
+    saveTimer = setTimeout(write, 250);
+    return true;
+  }
+
+  /* ---- rendering ------------------------------------------------------- */
+  function capText(m) {
+    var who = targetPlayerName(m);
+    return (m.target === 2 ? "2 (Vieras)" : "1 (Koti)") + (who !== "" ? " \u00B7 " + who : "");
+  }
+  function sumText(res) {
+    var n = 0, i, key;
+    for (i = 0; i < C.ROWS.length; i++) {
+      key = C.ROWS[i];
+      if (res.lines[key].stake > 0) { n++; }
+    }
+    return "Panos <b>" + money(res.total) + "</b> \u00B7 Pelattu <b>" + res.placedCount + "/"
+      + n + "</b> \u00B7 " + money(res.placedStake);
+  }
+  /* the tint of the dutching readout */
+  function planTone(plan) {
+    var i, w = plan.warnings || [];
+    for (i = 0; i < w.length; i++) {
+      if (w[i].indexOf("missing:") === 0 || w[i] === "no-odds" || w[i] === "no-budget") { return " warn"; }
+    }
+    if (!plan.profitable) { return " bad"; }
+    if (w.length || plan.manualOverride) { return " warn"; }
+    return "";
+  }
+  function planText(plan) {
+    var n = plan.entries.length, i, txt, key, w = plan.warnings || [];
+    if (!n) {
+      return "<b>Dutching:</b> ei panostettavia rivej\u00E4 \u2014 sy\u00F6t\u00E4 kerroin v\u00E4hint\u00E4\u00E4n yhdelle riville.";
+    }
+    txt = "<b>Dutching</b> " + n + " rivi\u00E4 \u00B7 R " + money(plan.ret) + " \u00B7 panos "
+      + money(plan.staked) + " \u00B7 netto " + signedMoney(plan.net);
+    for (i = 0; i < w.length; i++) {
+      key = w[i].slice(w[i].indexOf(":") + 1);
+      if (w[i].indexOf("missing:") === 0) { txt += " \u00B7 ei kerrointa: " + (ROW_LABELS[key] || key); }
+      else if (w[i].indexOf("clamped:") === 0) { txt += " \u00B7 ei varaa: " + (ROW_LABELS[key] || key); }
+    }
+    if (w.indexOf("unlevel") >= 0) {
+      txt += " \u00B7 eri tulokset eiv\u00E4t tasaudu (R vaihtelee)";
+    }
+    if (!plan.profitable) {
+      txt += " \u00B7 <b>varoitus:</b> tasattu tuotto j\u00E4\u00E4 alle panoksen";
+    }
+    if (plan.manualOverride) { txt += " \u00B7 manuaalinen rivi rikkoo tasauksen"; }
+    return txt;
+  }
+  /* the realised line of a card: only the rows the user has ticked count */
+  function realText(r) {
+    var out = "<span>Toteutunut (" + r.marked + (r.marked === 1 ? " rivi" : " rivi\u00E4")
+      + "): panostettu " + money(r.stake) + " \u2192 palautus " + money(r.ret)
+      + " | netto " + signedMoney(r.net) + "</span>";
+    if (r.open > 0) {
+      out += '<span class="real-sub">avoinna ' + r.open + (r.open === 1 ? " rivi: " : " rivi\u00E4: ")
+        + r.openKeys.map(function (k) { return ROW_LABELS[k] || k; }).join(", ") + "</span>";
+    }
+    return out;
+  }
+  function rowHtml(m, i, key) {
+    var row = m.rows[key], line = day.matches[i] ? day.matches[i].lines[key] : null;
+    var stake = line ? line.stake : 0;
+    var shown = row.manual ? fixed2(parseStake(row.stake)) : (stake > 0 ? fixed2(stake) : "");
+    var mark = markOf(row.mark);
+    return '<div class="mk' + (isVisible(m, key) ? "" : " off") + '" data-row="' + key + '">'
+      + '<span class="mk-l"><span class="mk-n" title="' + esc(ROW_HINTS[key]) + '">'
+      + esc(ROW_LABELS[key]) + '</span><em class="mk-tag" data-ha>' + haTag(m) + "</em></span>"
+      + '<input class="mk-o' + (parseOdd(row.odds) > 1 ? "" : " dead") + '" data-f="odds" data-match="'
+      + i + '" data-row="' + key + '" type="text" inputmode="decimal" autocomplete="off"'
+      + ' placeholder="\u2014" value="' + esc(row.odds) + '" aria-label="' + esc(ROW_LABELS[key])
+      + ' kerroin" />'
+      + '<input class="mk-s' + (row.manual ? " manual" : "") + '" data-f="stake" data-match="'
+      + i + '" data-row="' + key + '" type="text" inputmode="decimal" autocomplete="off"'
+      + ' placeholder="0.00" value="' + shown + '" aria-label="' + esc(ROW_LABELS[key]) + ' panos" />'
+      + '<label class="mk-p" title="Pelattu"><input type="checkbox" data-f="placed" data-match="'
+      + i + '" data-row="' + key + '"' + (row.placed ? " checked" : "")
+      + ' aria-label="' + esc(ROW_LABELS[key]) + ' pelattu" /></label>'
+      + '<button type="button" class="mk-r" data-act="auto" data-match="' + i + '" data-row="' + key
+      + '" title="Palauta automaattipanos"' + (row.manual ? "" : " disabled") + '>&#8634;</button>'
+      + '<button type="button" class="mk-res' + (mark === MARK_HIT ? " hit" : (mark === MARK_MISS ? " miss" : ""))
+      + '" data-act="mark" data-match="' + i + '" data-row="' + key + '" aria-pressed="'
+      + (mark !== "" ? "true" : "false") + '" title="' + esc(ROW_LABELS[key] + ": " + markName(mark)
+        + " \u2014 klikkaa: Avoin \u2192 Osuma \u2192 Huti")
+      + '" aria-label="' + esc(ROW_LABELS[key] + " " + markName(mark)) + '">'
+      + markGlyph(mark) + "</button>"
+      + "</div>";
+  }
+  function cardHtml(m, i) {
+    var res = day.matches[i], html = "", j, o;
+    html += '<article class="card" data-match="' + i + '">'
+      + '<div class="card-h">'
+      + '<input class="card-t" data-f="title" data-match="' + i + '" type="text" maxlength="' + C.NAME_MAX
+      + '" autocomplete="off" spellcheck="false" placeholder="Pelaaja A - Pelaaja B"'
+      + ' aria-label="Ottelun nimi" title="Kirjoita muotoon Pelaaja A - Pelaaja B" value="'
+      + esc(m.title) + '" />'
+      + '<div class="card-x">'
+      + '<button type="button" class="xbtn" data-act="clone" data-match="' + i
+      + '" title="Kloonaa ottelu" aria-label="Kloonaa ottelu">&#10697;</button>'
+      + '<button type="button" class="xbtn" data-act="delete" data-match="' + i
+      + '" title="Poista ottelu" aria-label="Poista ottelu"' + (state.matches.length <= 1 ? " disabled" : "")
+      + '>&#10005;</button>'
+      + "</div></div>"
+      + '<div class="card-cap"><span class="cap-k">Kohde</span><span class="cap-v" data-target-name>'
+      + esc(capText(m)) + "</span></div>"
+      + '<div class="card-s">'
+      + '<div class="seg" role="group" aria-label="Kohdepelaaja">'
+      + '<button type="button" data-act="target" data-v="1" data-match="' + i + '" aria-pressed="'
+      + (m.target === 1 ? "true" : "false") + '">1 Koti</button>'
+      + '<button type="button" data-act="target" data-v="2" data-match="' + i + '" aria-pressed="'
+      + (m.target === 2 ? "true" : "false") + '">2 Vieras</button>'
+      + "</div>"
+      + '<div class="seg" role="group" aria-label="Pelitapa">'
+      + '<button type="button" data-act="mode" data-v="UNDERDOG" data-match="' + i + '" aria-pressed="'
+      + (m.mode === "FAVORITE" ? "false" : "true") + '">Altavastaaja</button>'
+      + '<button type="button" data-act="mode" data-v="FAVORITE" data-match="' + i + '" aria-pressed="'
+      + (m.mode === "FAVORITE" ? "true" : "false") + '">Suosikki</button>'
+      + "</div>"
+      + '<div class="seg seg-wide" role="group" aria-label="Panostustapa">'
+      + '<button type="button" data-act="stakemode" data-v="RULES" data-match="' + i + '" aria-pressed="'
+      + (stakeModeOf(m) === "OPTIMAL" ? "false" : "true") + '">S\u00E4\u00E4nt\u00F6pohjainen</button>'
+      + '<button type="button" data-act="stakemode" data-v="OPTIMAL" data-match="' + i + '" aria-pressed="'
+      + (stakeModeOf(m) === "OPTIMAL" ? "true" : "false") + '">Optimaalinen (Dutching)</button>'
+      + "</div></div>"
+      + '<div class="card-b">'
+      /* ONE full-width stake field: the per-market base in RULES mode, the
+       * dutching budget in OPTIMAL mode. The old BOOKKERI field is gone. */
+      + (stakeModeOf(m) === "OPTIMAL"
+        ? '<label class="fld"><span>Kokonaispanos &euro;</span><input data-f="total" data-match="' + i
+          + '" type="text" inputmode="decimal" autocomplete="off" placeholder="'
+          + fixed2(baseOf(state, m)) + '" value="' + esc(m.totalStake)
+          + '" aria-label="Ottelun kokonaispanos" /></label>'
+        : '<label class="fld"><span>Panos &euro;</span><input data-f="base" data-match="' + i
+          + '" type="text" inputmode="decimal" autocomplete="off" placeholder="'
+          + fixed2(parseStake(state.baseStake)) + '" value="' + esc(m.baseStake)
+          + '" aria-label="Ottelun peruspanos" /></label>')
+      + (m.mode === "FAVORITE"
+        ? '<button type="button" class="extra" data-act="extras" data-match="' + i + '" aria-pressed="'
+          + (m.showExtras ? "true" : "false") + '">'
+          + (m.showExtras ? "\u2212 1-2 / O2.5" : "+ 1-2 / O2.5") + "</button>"
+        : "")
+      + "</div>"
+      + '<div class="planline" data-plan' + (stakeModeOf(m) === "OPTIMAL" ? "" : " hidden") + "></div>"
+      + '<div class="mkt"><div class="mk mk-h"><span class="mk-l">Markkina</span><span>Kerroin</span>'
+      + "<span>Panos</span><span>&#10003;</span><span></span><span>Tulos</span></div>";
+    for (j = 0; j < C.ROWS.length; j++) { html += rowHtml(m, i, C.ROWS[j]); }
+    html += "</div>"
+      + '<div class="res-h"><span>Lopputulos (Bo3) &middot; kohdepelaaja</span><em data-res-note>'
+      + esc(boxNoteText(m)) + "</em></div>"
+      + '<div class="res">';
+    for (j = 0; j < res.outcomes.length; j++) {
+      o = res.outcomes[j];
+      html += '<button type="button" class="res-box ' + o.tone
+        + (res.result === o.label ? " sel" : "")
+        + (o.key === "o20" ? " is-huti" : "")
+        + '" data-res-box="' + o.key + '"'
+        + ' data-act="result" data-v="' + esc(o.label) + '" data-match="' + i
+        + '" aria-pressed="' + (res.result === o.label ? "true" : "false")
+        + '" title="Merkitse ottelun lopputulokseksi ' + esc(o.label) + '">'
+        + "<b>" + esc(o.label) + '<em class="res-tag">'
+        + (o.key === "o20" ? "HUTI" : "OSUMA") + "</em></b>"
+        + "<span data-net>" + signedMoney(o.net) + "</span>"
+        + "<small data-ret>R " + money(o.ret) + "</small>"
+        + "</button>";
+    }
+    html += "</div>"
+      + '<div class="card-f"><span data-sum>' + sumText(res) + "</span></div>"
+      + '<div class="card-real" data-real hidden></div>'
+      + "</article>";
+    return html;
+  }
+  /* every computed value is written into the EXISTING DOM, so typing never
+   * loses the caret (only a structural edit rebuilds a card) */
+  function paint() {
+    day = computeState(state);
+    var i, j, key, card, m, res, L, el, box, o, tags, focused = document.activeElement;
+    for (i = 0; i < state.matches.length; i++) {
+      m = state.matches[i];
+      res = day.matches[i];
+      card = document.querySelector('#matches .card[data-match="' + i + '"]');
+      if (!card) { continue; }
+      for (j = 0; j < C.ROWS.length; j++) {
+        key = C.ROWS[j];
+        L = res.lines[key];
+        el = card.querySelector('input[data-f="odds"][data-row="' + key + '"]');
+        if (el) { el.classList.toggle("dead", !(L.odds > 1)); }
+        el = card.querySelector('input[data-f="stake"][data-row="' + key + '"]');
+        if (el) {
+          if (!m.rows[key].manual && el !== focused) {
+            el.value = L.stake > 0 ? fixed2(L.stake) : "";
+          }
+          el.classList.toggle("manual", !!m.rows[key].manual);
+        }
+        el = card.querySelector('[data-act="auto"][data-row="' + key + '"]');
+        if (el) { el.disabled = !m.rows[key].manual; }
+        el = card.querySelector('[data-act="mark"][data-row="' + key + '"]');
+        if (el) {
+          el.className = "mk-res" + (L.mark === MARK_HIT ? " hit" : (L.mark === MARK_MISS ? " miss" : ""));
+          el.textContent = markGlyph(L.mark);
+          el.setAttribute("aria-pressed", L.mark !== "" ? "true" : "false");
+          el.title = ROW_LABELS[key] + ": " + markName(L.mark) + " \u2014 klikkaa: Avoin \u2192 Osuma \u2192 Huti";
+          el.setAttribute("aria-label", ROW_LABELS[key] + " " + markName(L.mark));
+        }
+        el = card.querySelector('.mk[data-row="' + key + '"]');
+        if (el) { el.classList.toggle("off", !L.visible); }
+      }
+      el = card.querySelector("[data-target-name]");
+      if (el) { el.textContent = capText(m); }
+      tags = card.querySelectorAll("[data-ha]");
+      for (j = 0; j < tags.length; j++) { tags[j].textContent = haTag(m); }
+      el = card.querySelector("[data-res-note]");
+      if (el) { el.textContent = boxNoteText(m); }
+      for (j = 0; j < res.outcomes.length; j++) {
+        o = res.outcomes[j];
+        box = card.querySelector('[data-res-box="' + o.key + '"]');
+        if (!box) { continue; }
+        box.className = "res-box " + o.tone
+          + (res.result === o.label ? " sel" : "")
+          + (o.key === "o20" ? " is-huti" : "");
+        box.setAttribute("aria-pressed", res.result === o.label ? "true" : "false");
+        el = box.querySelector(".res-tag");
+        if (el) { el.textContent = o.key === "o20" ? "HUTI" : "OSUMA"; }
+        el = box.querySelector("[data-net]");
+        if (el) { el.textContent = signedMoney(o.net); }
+        el = box.querySelector("[data-ret]");
+        if (el) { el.textContent = "R " + money(o.ret); }
+      }
+      el = card.querySelector("[data-plan]");
+      if (el) {
+        if (res.stakeMode === "OPTIMAL" && res.plan) {
+          el.hidden = false;
+          el.className = "planline" + planTone(res.plan);
+          el.innerHTML = planText(res.plan);
+        } else {
+          el.hidden = true;
+          el.className = "planline";
+          el.textContent = "";
+        }
+      }
+      el = card.querySelector("[data-real]");
+      if (el) {
+        el.hidden = !res.realized;
+        el.className = "card-real" + (res.realized
+          ? (res.realized.tone === "win" ? " is-win" : (res.realized.tone === "bad" ? " is-bad" : ""))
+          : "");
+        el.innerHTML = res.realized ? realText(res.realized) : "";
+      }
+      el = card.querySelector("[data-sum]");
+      if (el) { el.innerHTML = sumText(res); }
+      el = card.querySelector('[data-act="delete"]');
+      if (el) { el.disabled = state.matches.length <= 1; }
+    }
+    paintDay();
+  }
+  function paintDay() {
+    if ($("kpiStake")) { $("kpiStake").textContent = money(day.total); }
+    if ($("kpiStakeSub")) { $("kpiStakeSub").textContent = day.stakedCount + " k\u00E4yt\u00F6ss\u00E4"; }
+    if ($("kpiPlaced")) { $("kpiPlaced").textContent = day.placedCount + " / " + day.stakedCount; }
+    if ($("kpiPlacedEur")) { $("kpiPlacedEur").textContent = money(day.placedStake); }
+    if ($("kpiBest")) { $("kpiBest").textContent = signedMoney(day.best); }
+    if ($("kpiWorst")) { $("kpiWorst").textContent = signedMoney(day.worst); }
+    if ($("kpiRealized")) { $("kpiRealized").textContent = signedMoney(day.realizedNet); }
+    if ($("kpiRealizedSub")) {
+      $("kpiRealizedSub").textContent = day.markedRows + "/" + day.stakedCount + " kuitattu"
+        + (day.openRows > 0 ? " \u00B7 " + day.openRows + " avoinna" : "");
+    }
+    if ($("kpiRealizedKpi")) {
+      $("kpiRealizedKpi").className = "kpi realized"
+        + (day.realizedNet > 0.000001 ? " green" : (day.realizedNet < -0.000001 ? " red" : ""));
+    }
+    if ($("dayLine")) {
+      $("dayLine").innerHTML = "PANOS <b>" + money(day.total) + "</b> \u00B7 PELATTU <b>"
+        + money(day.placedStake) + "</b> \u00B7 PARAS <b>" + signedMoney(day.best)
+        + "</b> \u00B7 TOTEUTUNUT <b>" + signedMoney(day.realizedNet) + "</b>";
+    }
+    if ($("matchCount")) {
+      $("matchCount").textContent = state.matches.length + " ottelua \u00B7 " + day.stakedCount
+        + " panostettua rivi\u00E4";
+    }
+  }
+  function renderAll() {
+    day = computeState(state);
+    var html = "", i;
+    for (i = 0; i < state.matches.length; i++) { html += cardHtml(state.matches[i], i); }
+    $("matches").innerHTML = html;
+    paint();
+  }
+  function renderProbe(elapsed) {
+    var de = document.documentElement;
+    var vw = window.innerWidth || de.clientWidth;
+    var sw = de.scrollWidth;
+    if (!$("probeLine")) { return; }
+    $("probeLine").textContent = "probe vw=" + vw + " sw=" + sw
+      + " overflow=" + (sw > vw + 1 ? 1 : 0) + " recalc=" + (Number(elapsed) || 0).toFixed(1) + "ms";
+  }
+  function refresh() {
+    var t0 = nowMs();
+    paint();
+    var elapsed = nowMs() - t0;
+    if (PROBE) { renderProbe(elapsed); }
+    return elapsed;
+  }
+  /* ---- structural edits ------------------------------------------------ */
+  function addMatch() {
+    if (state.matches.length >= C.MAX_MATCHES) {
+      setStatus("enint\u00E4\u00E4n " + C.MAX_MATCHES + " ottelua", "bad");
+      return -1;
+    }
+    var idx = state.matches.length;
+    state.matches.push(blankMatch(idx));
+    renderAll();
+    persist(true);
+    setStatus("ottelu " + (idx + 1) + " lis\u00E4tty");
+    var el = document.querySelector('#matches .card[data-match="' + idx + '"] .card-t');
+    if (el && el.focus) { el.focus(); }
+    return idx;
+  }
+  function cloneMatch(i) {
+    var m = state.matches[i], copy, k;
+    if (!m) { return -1; }
+    if (state.matches.length >= C.MAX_MATCHES) {
+      setStatus("enint\u00E4\u00E4n " + C.MAX_MATCHES + " ottelua", "bad");
+      return -1;
+    }
+    copy = JSON.parse(JSON.stringify(m));
+    /* the copy starts unplayed and unreported: the ticks, the verdicts and the
+     * scoreline belong to the original card */
+    for (k = 0; k < C.ROWS.length; k++) {
+      copy.rows[C.ROWS[k]].placed = false;
+      copy.rows[C.ROWS[k]].mark = "";
+    }
+    copy.result = null;
+    copy.title = m.title ? m.title + " (kopio)" : "";
+    state.matches.splice(i + 1, 0, copy);
+    renderAll();
+    persist(true);
+    setStatus("ottelu " + (i + 1) + " kloonattu");
+    return i + 1;
+  }
+  function deleteMatch(i) {
+    if (state.matches.length <= 1) {
+      setStatus("viimeist\u00E4 ottelua ei voi poistaa", "bad");
+      return false;
+    }
+    if (!state.matches[i]) { return false; }
+    state.matches.splice(i, 1);
+    renderAll();
+    persist(true);
+    setStatus("ottelu poistettu");
+    return true;
+  }
+  function clearPlaced() {
+    var i, k, n = 0, row;
+    for (i = 0; i < state.matches.length; i++) {
+      for (k = 0; k < C.ROWS.length; k++) {
+        row = state.matches[i].rows[C.ROWS[k]];
+        if (row.placed) { row.placed = false; n++; }
+      }
+    }
+    renderAll();
+    persist(true);
+    setStatus(n > 0 ? n + " pelattua rivi\u00E4 nollattu" : "ei pelattuja rivej\u00E4");
+    return true;
+  }
+  function load(st) {
+    state = st || blankState();
+    renderAll();
+    persist(true);
+    return state;
+  }
+  /* The quick pick of the Bo3 matrix: it writes a verdict on every visible row
+   * (hit set = Osuma, the rest = Huti). Clicking the marked box again clears the
+   * whole card back to Avoin. */
+  function applyResultMarks(m) {
+    var want = m.result === null ? null : marksForResult(m.result), i, key;
+    for (i = 0; i < C.ROWS.length; i++) {
+      key = C.ROWS[i];
+      if (!isVisible(m, key)) { continue; }
+      m.rows[key].mark = want === null ? "" : want[key];
+    }
+  }
+  /* a hand-marked row breaks the quick pick, so its box highlight clears */
+  function resultStillMatches(m) {
+    if (m.result === null) { return true; }
+    var want = marksForResult(m.result), i, key;
+    for (i = 0; i < C.ROWS.length; i++) {
+      key = C.ROWS[i];
+      if (!isVisible(m, key)) { continue; }
+      if (markOf(m.rows[key].mark) !== want[key]) { return false; }
+    }
+    return true;
+  }
+  function setMatchResult(i, value, absolute) {
+    var m = state.matches[i];
+    if (!m) { return null; }
+    var next = resultOf(value);
+    if (!absolute && next !== null && m.result === next) { next = null; }
+    m.result = next;
+    applyResultMarks(m);
+    renderAll();
+    persist(true);
+    setStatus(next === null
+      ? "ottelu " + (i + 1) + ": avoin"
+      : "ottelu " + (i + 1) + ": " + next + (next === "0-2" ? " (huti)" : " (osuma)"));
+    return next;
+  }
+  /* one row's tri-state: Avoin -> Osuma -> Huti -> Avoin */
+  function cycleMark(i, key) {
+    var m = state.matches[i], row = m ? m.rows[key] : null;
+    if (!row) { return ""; }
+    var cur = markOf(row.mark);
+    row.mark = cur === MARK_HIT ? MARK_MISS : (cur === MARK_MISS ? "" : MARK_HIT);
+    if (!resultStillMatches(m)) { m.result = null; }
+    paint();
+    persist(true);
+    setStatus(ROW_LABELS[key] + ": " + markName(row.mark).toLowerCase());
+    return row.mark;
+  }
+
+  /* ---- delegated events ------------------------------------------------ */
+  function closestAttr(el, attr) {
+    while (el && el !== document) {
+      if (el.getAttribute && el.getAttribute(attr) !== null) { return el; }
+      el = el.parentNode;
+    }
+    return null;
+  }
+  function onInput(ev) {
+    var el = ev.target;
+    var f = el && el.getAttribute ? el.getAttribute("data-f") : null;
+    if (!f) { return; }
+    var i = Number(el.getAttribute("data-match"));
+    var m = state.matches[i];
+    if (!m) { return; }
+    var row, txt;
+    if (f === "title") { m.title = normStr(el.value).slice(0, C.NAME_MAX); }
+    else if (f === "base") { m.baseStake = normStr(el.value); }
+    else if (f === "total") { m.totalStake = normStr(el.value); }
+    else if (f === "odds") {
+      row = m.rows[el.getAttribute("data-row")];
+      if (!row) { return; }
+      row.odds = normStr(el.value);
+    } else if (f === "stake") {
+      row = m.rows[el.getAttribute("data-row")];
+      if (!row) { return; }
+      txt = normStr(el.value).trim();
+      row.manual = txt !== "";
+      row.stake = row.manual ? txt : "";
+      el.classList.toggle("manual", row.manual);
+    } else { return; }
+    paint();
+    persist(false);
+  }
+  function onChange(ev) {
+    var el = ev.target;
+    if (!el || !el.getAttribute || el.getAttribute("data-f") !== "placed") { return; }
+    var m = state.matches[Number(el.getAttribute("data-match"))];
+    var row = m ? m.rows[el.getAttribute("data-row")] : null;
+    if (!row) { return; }
+    row.placed = !!el.checked;
+    paint();
+    persist(true);
+  }
+  function onClick(ev) {
+    var btn = closestAttr(ev.target, "data-act");
+    if (!btn) { return; }
+    var act = btn.getAttribute("data-act");
+    var i = Number(btn.getAttribute("data-match"));
+    var m = state.matches[i], row;
+    if (act === "delete") { deleteMatch(i); return; }
+    if (act === "clone") { cloneMatch(i); return; }
+    if (!m) { return; }
+    if (act === "target") {
+      m.target = Number(btn.getAttribute("data-v")) === 2 ? 2 : 1;
+      renderAll();
+      persist(true);
+      setStatus("kohdepelaaja: " + (m.target === 2 ? "2 (Vieras)" : "1 (Koti)"));
+    } else if (act === "mode") {
+      m.mode = btn.getAttribute("data-v") === "FAVORITE" ? "FAVORITE" : "UNDERDOG";
+      renderAll();
+      persist(true);
+      setStatus(m.mode === "FAVORITE"
+        ? "pelitapa: suosikki (kerroinportaat)"
+        : "pelitapa: altavastaaja (tasapanos)");
+    } else if (act === "extras") {
+      m.showExtras = !m.showExtras;
+      renderAll();
+      persist(true);
+      setStatus(m.showExtras ? "1-2 ja O2.5 n\u00E4kyviss\u00E4" : "1-2 ja O2.5 piilotettu");
+    } else if (act === "stakemode") {
+      m.stakeMode = btn.getAttribute("data-v") === "OPTIMAL" ? "OPTIMAL" : "RULES";
+      renderAll();
+      persist(true);
+      setStatus(m.stakeMode === "OPTIMAL"
+        ? "panostustapa: optimaalinen (dutching)"
+        : "panostustapa: s\u00E4\u00E4nt\u00F6pohjainen");
+    } else if (act === "result") {
+      setMatchResult(i, btn.getAttribute("data-v"), btn.getAttribute("data-abs") === "1");
+    } else if (act === "mark") {
+      cycleMark(i, btn.getAttribute("data-row"));
+    } else if (act === "auto") {
+      row = m.rows[btn.getAttribute("data-row")];
+      if (!row) { return; }
+      row.manual = false;
+      row.stake = "";
+      paint();
+      persist(true);
+      setStatus("automaattipanos palautettu");
+    }
+  }
+  /* ---- the quick fixture chips ----------------------------------------- */
+  function renderPresets() {
+    var html = "", i;
+    for (i = 0; i < PRESETS.length; i++) {
+      html += '<button type="button" data-preset="' + PRESETS[i].id + '">'
+        + esc(PRESETS[i].label) + "</button>";
+    }
+    if ($("presets")) { $("presets").innerHTML = html; }
+  }
+  function applyPreset(id) {
+    for (var i = 0; i < PRESETS.length; i++) {
+      if (PRESETS[i].id !== id) { continue; }
+      load(PRESETS[i].build());
+      setStatus("pikamalli: " + PRESETS[i].label);
+      return true;
+    }
+    return false;
+  }
+
+  /* ---- copy / paste state modal ---------------------------------------- */
+  function syncPayload() {
+    var payload = exportState(state);
+    return syncFormat === "json" ? JSON.stringify(payload, null, 2) : toBase64(JSON.stringify(payload));
+  }
+  function setSyncMsg(text, cls) {
+    var el = $("syncMsg");
+    if (!el) { return; }
+    el.textContent = text;
+    el.className = "modal-msg" + (cls ? " " + cls : "");
+  }
+  function renderSyncSeg() {
+    var btns = $("syncSeg").querySelectorAll("button"), i;
+    for (i = 0; i < btns.length; i++) {
+      btns[i].setAttribute("aria-pressed",
+        btns[i].getAttribute("data-format") === syncFormat ? "true" : "false");
+    }
+  }
+  function openSync(mode) {
+    var modal = $("syncModal");
+    modal.hidden = false;
+    modal.setAttribute("aria-hidden", "false");
+    syncFormat = "b64";
+    renderSyncSeg();
+    if (mode === "copy") {
+      $("syncText").value = syncPayload();
+      setSyncMsg("Tila valmis (" + $("syncText").value.length
+        + " merkki\u00E4) - paina COPY STATE ja siirr\u00E4 se puhelimeen.");
+      copySync();
+    } else {
+      $("syncText").value = "";
+      setSyncMsg("Liit\u00E4 Base64- tai JSON-tila toisesta laitteesta ja paina APPLY PASTE.");
+      $("syncText").focus();
+    }
+  }
+  function closeSync() {
+    var modal = $("syncModal");
+    modal.hidden = true;
+    modal.setAttribute("aria-hidden", "true");
+    $("syncText").blur();
+  }
+  function legacyCopy(ta) {
+    try { return document.execCommand("copy"); } catch (e) { return false; }
+  }
+  function copySync() {
+    var ta = $("syncText"), text = ta.value || syncPayload();
+    var report = function (ok) {
+      if (ok) { setSyncMsg("Kopioitu " + text.length + " merkki\u00E4 - liit\u00E4 se toisella laitteella.", "ok"); }
+      else { setSyncMsg("Selain esti leikep\u00F6yd\u00E4n - valitse teksti ja kopioi k\u00E4sin."); }
+    };
+    try {
+      ta.focus();
+      ta.select();
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(function () { report(true); },
+          function () { report(legacyCopy(ta)); });
+        return;
+      }
+      report(legacyCopy(ta));
+    } catch (e) { report(false); }
+  }
+  function applySync() {
+    try {
+      var next = parseStateText($("syncText").value);
+      state = next;
+      renderAll();
+      persist(true);
+      setSyncMsg("K\u00E4yt\u00F6ss\u00E4: " + state.matches.length + " ottelua, panos "
+        + money(day.total) + " (" + day.stakedCount + " rivi\u00E4).", "ok");
+      setStatus("tila liitetty leikep\u00F6yd\u00E4lt\u00E4");
+    } catch (err) {
+      setSyncMsg("Ei voi ottaa k\u00E4ytt\u00F6\u00F6n: "
+        + (err && err.message ? err.message : "tuntematon virhe"), "bad");
+    }
+  }
+  /* ---- the Asetukset modal (rounding step + the two ladders) ----------- */
+  function renderBands(key, host) {
+    var bands = (state.ladder && isArr(state.ladder[key])) ? state.ladder[key] : [], html = "", i;
+    html += '<div class="band band-h"><span>Alkaen</span><span>Enint.</span><span>%</span></div>';
+    for (i = 0; i < bands.length; i++) {
+      html += '<div class="band">'
+        + '<input data-band="' + key + ':' + i + ':min" type="text" inputmode="decimal"'
+        + ' autocomplete="off" value="' + fixed2(bands[i].min) + '" aria-label="' + key + ' alaraja" />'
+        + '<input data-band="' + key + ':' + i + ':max" type="text" inputmode="decimal"'
+        + ' autocomplete="off" value="' + fixed2(bands[i].max) + '" aria-label="' + key + ' yl\u00E4raja" />'
+        + '<input data-band="' + key + ':' + i + ':pct" type="text" inputmode="numeric"'
+        + ' autocomplete="off" value="' + Math.round(bands[i].pct) + '" aria-label="' + key + ' prosentti" />'
+        + "</div>";
+    }
+    if (host) { host.innerHTML = html; }
+  }
+  function renderSettings() {
+    if ($("setStep")) { $("setStep").value = fixed2(stepOf(state)); }
+    if ($("setStake")) { $("setStake").value = fixed2(parseStake(state.baseStake)); }
+    renderBands("m20", $("bandsM20"));
+    renderBands("m21", $("bandsM21"));
+    if ($("setMsg")) {
+      $("setMsg").textContent = "";
+      $("setMsg").className = "modal-msg";
+    }
+  }
+  function openSettings() {
+    var modal = $("setModal");
+    modal.hidden = false;
+    modal.setAttribute("aria-hidden", "false");
+    renderSettings();
+  }
+  function closeSettings() {
+    var modal = $("setModal");
+    modal.hidden = true;
+    modal.setAttribute("aria-hidden", "true");
+  }
+  function readBands(key) {
+    var src = (state.ladder && isArr(state.ladder[key])) ? state.ladder[key] : [], out = [], i, el, min, max, pct;
+    for (i = 0; i < src.length; i++) {
+      el = document.querySelector('[data-band="' + key + ':' + i + ':min"]');
+      min = el ? parseOdd(el.value) : src[i].min;
+      el = document.querySelector('[data-band="' + key + ':' + i + ':max"]');
+      max = el ? parseOdd(el.value) : src[i].max;
+      el = document.querySelector('[data-band="' + key + ':' + i + ':pct"]');
+      pct = el ? parseOdd(el.value) : src[i].pct;
+      out.push(normalizeBand({ min: min, max: max, pct: pct }));
+    }
+    return out;
+  }
+  function applySettings() {
+    state.ladder = { m20: readBands("m20"), m21: readBands("m21") };
+    state.step = stepNormalize($("setStep") ? $("setStep").value : state.step);
+    var base = parseStake($("setStake") ? $("setStake").value : state.baseStake);
+    state.baseStake = fixed2(base > 0 ? base : parseStake(C.DEF_STAKE));
+    renderAll();
+    persist(true);
+    closeSettings();
+    setStatus("asetukset tallennettu (py\u00F6ristys " + fixed2(stepOf(state)) + " \u20AC)");
+    return true;
+  }
+  function resetSettings() {
+    state.ladder = defaultLadder();
+    state.step = C.DEF_STEP;
+    state.baseStake = C.DEF_STAKE;
+    renderSettings();
+    if ($("setMsg")) {
+      $("setMsg").textContent = "Oletusportaat palautettu - paina TALLENNA.";
+      $("setMsg").className = "modal-msg";
+    }
+    return true;
+  }
+
+  /* ---- self-test panel ------------------------------------------------- */
+  function runSelfTest(log) {
+    var res = SelfTest.run(), lines = [], i, r;
+    lines.push("SELFTEST " + res.pass + "/" + res.total + " PASS - " + res.fail
+      + " FAIL - " + res.durationMs.toFixed(1) + " ms");
+    lines.push("");
+    for (i = 0; i < res.results.length; i++) {
+      r = res.results[i];
+      lines.push((r.ok ? "PASS  " : "FAIL  ") + r.name + (r.ok ? "" : "   [" + r.detail + "]"));
+    }
+    if ($("selftestOut")) { $("selftestOut").textContent = lines.join("\n"); }
+    window.__SELFTEST__ = res;
+    if (log !== false && typeof console !== "undefined") {
+      if (console.table) { console.table(res.results); }
+      console.log(lines[0]);
+    }
+    setStatus("self-test " + res.pass + "/" + res.total + " PASS, " + res.fail + " FAIL",
+      res.fail === 0 ? "ok" : "bad");
+    return res;
+  }
+  function markAllPlaced() {
+    var i, k, key, m, row, n = 0;
+    for (i = 0; i < state.matches.length; i++) {
+      m = state.matches[i];
+      for (k = 0; k < C.ROWS.length; k++) {
+        key = C.ROWS[k];
+        row = m.rows[key];
+        if (isVisible(m, key) && !row.placed) { row.placed = true; n++; }
+      }
+    }
+    renderAll();
+    persist(true);
+    setStatus(n > 0 ? n + " rivi\u00E4 merkitty pelatuiksi" : "kaikki rivit olivat jo pelattu");
+    return true;
+  }
+
+  /* ---- event wiring ---------------------------------------------------- */
+  function bind() {
+    var box = $("matches");
+    if (box) {
+      box.addEventListener("input", onInput);
+      box.addEventListener("change", onChange);
+      box.addEventListener("click", onClick);
+    }
+    if ($("btnAddMatch")) {
+      $("btnAddMatch").addEventListener("click", function () { addMatch(); });
+    }
+    if ($("btnClearPlaced")) {
+      $("btnClearPlaced").addEventListener("click", function () { clearPlaced(); });
+    }
+    if ($("btnSettings")) {
+      $("btnSettings").addEventListener("click", function () { openSettings(); });
+    }
+    if ($("btnCopy")) { $("btnCopy").addEventListener("click", function () { openSync("copy"); }); }
+    if ($("btnPaste")) { $("btnPaste").addEventListener("click", function () { openSync("paste"); }); }
+    if ($("btnSelfTest")) {
+      $("btnSelfTest").addEventListener("click", function () { runSelfTest(true); });
+    }
+    if ($("presets")) {
+      $("presets").addEventListener("click", function (ev) {
+        var btn = closestAttr(ev.target, "data-preset");
+        if (btn) { applyPreset(btn.getAttribute("data-preset")); }
+      });
+    }
+    if ($("btnSyncCopy")) { $("btnSyncCopy").addEventListener("click", function () { copySync(); }); }
+    if ($("btnSyncApply")) { $("btnSyncApply").addEventListener("click", function () { applySync(); }); }
+    if ($("btnSyncClose")) { $("btnSyncClose").addEventListener("click", function () { closeSync(); }); }
+    if ($("btnSyncClose2")) { $("btnSyncClose2").addEventListener("click", function () { closeSync(); }); }
+    if ($("syncModal")) {
+      $("syncModal").addEventListener("click", function (ev) {
+        if (ev.target === $("syncModal")) { closeSync(); }
+      });
+    }
+    if ($("syncSeg")) {
+      $("syncSeg").addEventListener("click", function (ev) {
+        var btn = closestAttr(ev.target, "data-format");
+        if (!btn) { return; }
+        syncFormat = btn.getAttribute("data-format");
+        renderSyncSeg();
+        $("syncText").value = syncPayload();
+        setSyncMsg(syncFormat === "json" ? "Luettava JSON-tila." : "Kompakti Base64-tila.");
+      });
+    }
+    if ($("btnSetApply")) { $("btnSetApply").addEventListener("click", function () { applySettings(); }); }
+    if ($("btnSetReset")) { $("btnSetReset").addEventListener("click", function () { resetSettings(); }); }
+    if ($("btnSetClose")) { $("btnSetClose").addEventListener("click", function () { closeSettings(); }); }
+    if ($("btnSetClose2")) { $("btnSetClose2").addEventListener("click", function () { closeSettings(); }); }
+    if ($("setModal")) {
+      $("setModal").addEventListener("click", function (ev) {
+        if (ev.target === $("setModal")) { closeSettings(); }
+      });
+    }
+    document.addEventListener("keydown", function (ev) {
+      if (ev.key !== "Escape") { return; }
+      if ($("syncModal") && !$("syncModal").hidden) { closeSync(); }
+      if ($("setModal") && !$("setModal").hidden) { closeSettings(); }
+    });
+    /* a field that loses focus gets repainted, so a cleared stake snaps back
+     * to its computed value instead of staying visually empty */
+    document.addEventListener("change", function (ev) {
+      var el = ev.target, f = el && el.getAttribute ? el.getAttribute("data-f") : null;
+      if (f === "stake" || f === "base" || f === "odds" || f === "title") {
+        paint();
+        persist(true);
+      }
+    }, true);
+  }
+  /* ---- boot ------------------------------------------------------------ */
+  function boot() {
+    var q = window.location.search || "", res, stq, pre;
+    PROBE = /[?&]probe=1/.test(q);
+    renderPresets();
+    renderAll();
+    bind();
+    stq = /[?&]state=([^&]+)/.exec(q);
+    if (stq) {
+      try {
+        state = parseStateText(decodeURIComponent(stq[1]));
+        renderAll();
+        persist(true);
+      } catch (e) {
+        setStatus("linkin tila hyl\u00E4tty: " + (e && e.message ? e.message : "invalid"), "bad");
+      }
+    }
+    pre = /[?&]preset=([a-z]+)/i.exec(q);
+    if (pre) { applyPreset(String(pre[1]).toLowerCase()); }
+    if (/[?&]placeall=1/.test(q)) { markAllPlaced(); }
+    if (/[?&]clearall=1/.test(q)) { clearPlaced(); }
+    if (/[?&]base=([0-9.,]+)/i.test(q)) {
+      state.baseStake = String(/[?&]base=([0-9.,]+)/i.exec(q)[1]).replace(",", ".");
+      renderAll();
+      persist(true);
+    }
+    if (PROBE) { refresh(); }
+    if (/[?&]selftest=1/.test(q)) {
+      res = runSelfTest(true);
+      document.title = res.fail === 0
+        ? "SELFTEST " + res.pass + "/" + res.total + " PASS"
+        : "SELFTEST FAILED (" + res.fail + ")";
+    }
+    setStatus("ready - " + state.matches.length + " ottelua \u00B7 panos " + money(day.total)
+      + " \u00B7 autosave " + (store ? "restored" : "new"));
+    if (typeof console !== "undefined" && console.log) {
+      console.log("Tennis Single ready: " + fixed2(day.total) + " EUR on " + day.stakedCount
+        + " staked rows across " + state.matches.length + " matches.");
+    }
+  }
+  return {
+    boot: boot, refresh: refresh, paint: paint, selfTest: runSelfTest,
+    state: function () { return state; },
+    day: function () { return day; },
+    load: load, addMatch: addMatch, cloneMatch: cloneMatch, deleteMatch: deleteMatch,
+    clearPlaced: clearPlaced, markAllPlaced: markAllPlaced, preset: applyPreset,
+    setResult: setMatchResult, cycleMark: cycleMark,
+    sync: { open: openSync, close: closeSync, apply: applySync, payload: syncPayload },
+    settings: {
+      open: openSettings, close: closeSettings, apply: applySettings, reset: resetSettings
+    }
+  };
+})();
+
+/* ---- 8. GLOBAL EXPORT (the headless regression script + probes use it) -- */
+window.TS = {
+  C: C,
+  ROW_LABELS: ROW_LABELS,
+  OUTCOMES: OUTCOMES,
+  RESULT_KEYS: RESULT_KEYS,
+  RESULT_TO_KEY: RESULT_TO_KEY,
+  KEY_TO_RESULT: KEY_TO_RESULT,
+  MARKS: { hit: MARK_HIT, miss: MARK_MISS },
+  STAKE_MODES: STAKE_MODES,
+  SelfTest: SelfTest,
+  PRESETS: PRESETS,
+  STORE_KEY: STORE_KEY,
+  computeMatch: computeMatch,
+  computeState: computeState,
+  blankState: blankState,
+  blankMatch: blankMatch,
+  defaultLadder: defaultLadder,
+  normalizeLadder: normalizeLadder,
+  autoStake: autoStake,
+  stakeOf: stakeOf,
+  stakeModeOf: stakeModeOf,
+  ladderPct: ladderPct,
+  roundStake: roundStake,
+  visibleRows: visibleRows,
+  dutchPlan: dutchPlan,
+  activeRows: activeRows,
+  optimalTargets: optimalTargets,
+  allocateFloors: allocateFloors,
+  isSharedRow: isSharedRow,
+  markOf: markOf,
+  markGlyph: markGlyph,
+  markName: markName,
+  marksForResult: marksForResult,
+  resultOf: resultOf,
+  flipScore: flipScore,
+  splitTitle: splitTitle,
+  targetPlayerName: targetPlayerName,
+  boxNoteText: boxNoteText,
+  helpers: {
+    r2: r2, fixed2: fixed2, parseOdd: parseOdd, parseStake: parseStake,
+    money: money, signedMoney: signedMoney, stepNormalize: stepNormalize
+  },
+  state: {
+    exportState: exportState, importState: importState, normalizeState: normalizeState,
+    parseStateText: parseStateText, toBase64: toBase64, fromBase64: fromBase64
+  },
+  fixtures: { underdog: fixtureUnderdog, favorite: fixtureFavorite, optimal: fixtureOptimal, settled: fixtureSettled },
+  App: App
+};
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", function () { App.boot(); });
+} else {
+  App.boot();
+}
+</script>
+</body>
+</html>
