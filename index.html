@@ -546,9 +546,12 @@
     <div class="body">
       <div class="matches" id="matches"></div>
       <p class="hint" style="margin-top:8px">Yksi kerroin per markkina: hae paras hinta itse ja syötä vain se.
-        <b>Altavastaaja</b> = tasapanos jokaiselle markkinalle. <b>Suosikki</b> = Voitto 100 %,
-        2-0 / 2-1 kerroinportaiden mukaan (Asetukset); piilotettu <b>+ 1-2</b> / <b>+ 2-3</b>
-        -vakuutusrivi panostetaan avattuna 25 % peruspanoksesta (ei täyttä tasapanosta).
+        <b>Sääntöpohjainen</b>: <b>PANOS &euro;</b> on ottelun <b>kokonaispanos</b> &mdash; se
+        jaetaan aktiivisille riveille. <b>Altavastaaja</b> = tasajako jokaiselle markkinalle;
+        <b>Suosikki</b> = Voitto 100 % ja 2-0 / 2-1 kerroinportaiden suhdeluvulla
+        (0.50 / 0.40 / 0.30, Asetukset), piilotettu <b>+ 1-2</b> / <b>+ 2-3</b>
+        -vakuutusrivi saa 25 % Voiton painosta. Käsin kirjoitettu panos otetaan ensin pois
+        jaettavasta potista, joten ottelun kokonaispanos pysyy.
         Uuden kortin oletuspanostustapa on <b>Optimaalinen (Dutching)</b>: se jakaa
         Kokonaispanoksen <b>kaikille syötetyille riveille</b> (Voitto + erätulokset tasatuotolla);
         <b>Sääntöpohjainen</b> valitaan kortin kytkimestä.
@@ -649,16 +652,21 @@
       <div class="bands" id="bandsM31"></div>
       <h3>3-2 portaat (Suosikki, Bo5)</h3>
       <div class="bands" id="bandsM32"></div>
-      <p class="hint"><b>Voitto</b> panostetaan aina 100 % peruspanoksesta (sääntöpohjainen tapa).
-        Portaan panos = peruspanos &times; %. Yläraja <b>0</b> = ei ylärajaa. Portaan ulkopuolelle
-        jäävä kerroin panostetaan 0.00 &euro;. Oletus: 2-0 50 % (2.00&ndash;2.99), 40 %
+      <p class="hint"><b>Sääntöpohjaisessa</b> tavassa kortin <b>PANOS &euro;</b> on ottelun
+        <b>kokonaispanos</b>: se jaetaan aktiivisille riveille painojen suhteessa
+        (rivin panos = kokonaispanos &times; rivin paino / painojen summa). <b>Voitto</b>-rivin
+        paino on aina <b>100 %</b> ja portaan paino on taulukon % (esim. 2-0 50 % = puolet
+        Voiton painosta). Yläraja <b>0</b> = ei ylärajaa, ja portaan ulkopuolelle
+        jäävä kerroin saa painon 0 (0.00 &euro;). Oletus: 2-0 50 % (2.00&ndash;2.99), 40 %
         (3.00&ndash;3.99); 2-1 30 % (<b>&ge; 4.00</b>, alaraja 4.00). Suosikin piilotettu
-        <b>+ 1-2</b> / <b>+ 2-3</b> -vakuutusrivi ei ota täyttä tasapanosta vaan <b>25 %</b>
-        peruspanoksesta (käsin kirjoitettu panos voittaa aina). <b>Optimaalinen (Dutching)</b> ei
+        <b>+ 1-2</b> / <b>+ 2-3</b> -vakuutusrivi saa <b>25 %</b> Voiton painosta (käsin
+        kirjoitettu panos voittaa aina). <b>Optimaalinen (Dutching)</b> ei
         käytä portaita: se jakaa Kokonaispanoksen kaikille syötetyille riveille ja tasaa
-        erätulosten tuoton. <b>Minimipanos per rivi</b> nostaa jokaisen dutching-rivin vähintään
-        tähän summaan (oletus 0.10 &euro;, 0.00 &euro; = ei rajaa). Rivit pyöristetään yksitellen
-        lähimpään pyöristysaskeleeseen eikä pyöristettyä summaa pakoteta takaisin Kokonaispanokseen:
+        erätulosten tuoton. <b>Minimipanos per rivi</b> nostaa jokaisen rivin (dutching ja
+        sääntöpohjainen) vähintään tähän summaan (oletus 0.10 &euro;, 0.00 &euro; = ei rajaa).
+        Rivit pyöristetään yksitellen
+        lähimpään pyöristysaskeleeseen eikä pyöristettyä summaa pakoteta takaisin Panokseen /
+        Kokonaispanokseen:
         toteutunut panos voi siksi heittää askeleen tai kaksi, ja kortti, netot sekä kassa
         käyttävät aina toteutunutta summaa.
         <b>Vapaa kassa</b> = <b>alkukassa + ratkenneiden netto &minus; pelissä olevien avointen
@@ -1198,7 +1206,7 @@ function blankMatch(index) {
     /* RULES = the odds-ladder / flat stake engine, OPTIMAL = dutching */
     stakeMode: C.DEF_STAKE_MODE,
     baseStake: "",
-    /* the OPTIMAL budget; "" inherits the card base stake */
+    /* the OPTIMAL budget; "" inherits the card PANOS */
     totalStake: "",
     /* true = the stake follows the bankroll (kassa x stakePct %) */
     fromBank: false,
@@ -1230,8 +1238,9 @@ function blankState() {
   };
 }
 function stepOf(st) { return stepNormalize(st && st.step); }
-/* A match-level base stake overrides the day default; a blank field inherits.
- * A bank-weighted card ignores both: its stake is derived from the bankroll. */
+/* A match-level PANOS (the match total) overrides the day default; a blank
+ * field inherits it. A bank-weighted card ignores both: its total is derived
+ * from the bankroll. */
 function baseOf(st, match, bank) {
   if (match && match.fromBank) { return bankStakeOf(st, bank); }
   var own = normStr(match && match.baseStake).trim();
@@ -1564,34 +1573,115 @@ function dutchPlan(st, match, bank) {
   if (!plan.equal) { warnings.push("unlevel"); }
   return plan;
 }
+/* ---- 3b-bis. THE RULES ENGINE (one match TOTAL split by row weight) ----- */
+/* The relative weight of one market row of a RULES card. The typed PANOS EUR
+ * (or the Kassasta x % figure) is the TOTAL stake of the match, so every active
+ * row takes a share of it in proportion to this weight:
+ *   UNDERDOG  every row                                   -> 1.00 (an even split)
+ *   FAVORITE  Voitto                                      -> 1.00
+ *             the opened insurance row (1-2 / 2-3)        -> C.EXTRA_PCT / 100 = 0.25
+ *             the ladder rows (2-0 / 2-1 / 3-0 / 3-1 / 3-2) -> ladderPct / 100
+ *                                                          (0.50 / 0.40 / 0.30 ...)
+ *             the always-visible O2.5 / O3.5 row           -> 0 (only a typed stake)
+ * A row without a price (or hidden by the format / style) weighs nothing. */
+function rulesWeight(st, match, key, odds) {
+  if (!isVisible(match, key) || !(odds >= C.MIN_ODDS)) { return 0; }
+  if (!match || match.mode !== "FAVORITE") { return 1; }
+  if (key === "win") { return 1; }
+  /* the optional insurance row of a favourite is a quarter of the Voitto weight,
+   * so opening it never doubles the ticket; a hand-typed stake still wins */
+  if (flatRowsOf(match).indexOf(key) >= 0) { return C.EXTRA_PCT / 100; }
+  /* the O2.5 / O3.5 row is NOT in the ladder list, so it waits for a stake */
+  return ladderPct(st.ladder, key, odds) / 100;
+}
+/* The RULES split of one card: PANOS EUR is the match TOTAL, and every active,
+ * non-manual row takes
+ *      rawStake = targetPool * (rowWeight / sumWeights)
+ * where targetPool = max(0, PANOS - the hand-typed stakes). A row whose weight
+ * is 1.00 gets an even split (a 5-row underdog card: PANOS / 5), a favourite
+ * ladder row takes its band share of the Voitto weight. Each row is rounded to
+ * the nearest rounding step on its own and the optional minimum stake is a
+ * per-row floor - the realised total is the real sum of the rows. */
+function rulesPlan(st, match, bank) {
+  var step = stepOf(st), target = baseOf(st, match, bank);
+  var legs = {}, weights = {}, entries = [], auto = [], warnings = [], lifted = [];
+  var vis = visibleRows(match), i, key, row, odds, w, sum = 0, manualSum = 0;
+  var pool = 0, floor, minT, raw, stake, funded = 0, staked = 0;
+  var plan = {
+    mode: "RULES", target: target > 0 ? roundStake(target, step) : 0, step: step,
+    weights: weights, legs: legs, entries: entries, auto: auto,
+    sumWeights: 0, manualStake: 0, pool: 0, staked: 0, rounding: 0, funded: 0,
+    minStake: minStakeOf(st), minTicks: 0, warnings: warnings, lifted: lifted
+  };
+  for (i = 0; i < C.ROWS.length; i++) { legs[C.ROWS[i]] = 0; weights[C.ROWS[i]] = 0; }
+  /* a manual row keeps its hand-typed stake and leaves the split: its money is
+   * taken out of the pool first, so the card keeps its total (S29) */
+  for (i = 0; i < vis.length; i++) {
+    key = vis[i];
+    row = (match.rows && match.rows[key]) ? match.rows[key] : blankRow();
+    odds = parseOdd(row.odds);
+    w = rulesWeight(st, match, key, odds);
+    weights[key] = w;
+    if (row.manual) {
+      manualSum = r2(manualSum + parseStake(row.stake));
+      continue;
+    }
+    if (!(w > 0)) { continue; }
+    auto.push({ key: key, label: labelOf(match, key), odds: odds, weight: w });
+    sum += w;
+  }
+  plan.manualStake = manualSum;
+  plan.sumWeights = r2(sum);
+  pool = r2(Math.max(0, plan.target - manualSum));
+  plan.pool = pool;
+  if (!(pool > 0) || !(sum > 0)) { return plan; }
+  /* the optional per-row floor; a pool that cannot fund every row at the floor
+   * keeps the plain rounding and says so instead of inflating the total */
+  minT = minTicksOf(st, step);
+  plan.minTicks = minT;
+  floor = roundStake(plan.minStake, step);
+  if (floor > 0 && r2(floor * auto.length) > pool + 1e-9) {
+    warnings.push("mininfeasible");
+    floor = 0;
+  }
+  for (i = 0; i < auto.length; i++) {
+    key = auto[i].key;
+    raw = pool * auto[i].weight / sum;
+    stake = raw > 0 ? roundStake(raw, step) : 0;
+    if (raw > 0 && floor > 0 && stake < floor) {
+      stake = floor;
+      lifted.push(key);
+      warnings.push("minlift:" + key);
+    }
+    legs[key] = stake;
+    entries.push({
+      key: key, label: auto[i].label, odds: auto[i].odds, weight: auto[i].weight,
+      ticks: Math.round(stake / step + 1e-9), stake: stake
+    });
+    staked = r2(staked + stake);
+    if (stake > 0) { funded++; }
+  }
+  plan.funded = funded;
+  plan.staked = staked;
+  plan.rounding = r2(staked - plan.target);
+  return plan;
+}
 /* The automatic stake of one market row. */
-function autoStake(st, match, key, odds, plan, bank) {
-  var base = baseOf(st, match, bank), step = stepOf(st), pct;
+function autoStake(st, match, key, odds, plan, bank, rp) {
   if (!isVisible(match, key)) { return 0; }
   if (stakeModeOf(match) === "OPTIMAL") {
     return r2((plan || dutchPlan(st, match, bank)).legs[key] || 0);
   }
-  if (!(odds > 1) || !(base > 0)) { return 0; }
-  if (match.mode !== "FAVORITE") { return roundStake(base, step); }
-  if (key === "win") { return roundStake(base, step); }
-  /* the optional insurance row (1-2 / 2-3) takes a moderate C.EXTRA_PCT (25 %)
-   * share of the base instead of a full flat stake, so opening it never doubles
-   * the ticket by a single click; a hand-typed stake still wins. The always-
-   * visible O2.5 / O3.5 row is NOT in this list, so it waits for a hand-typed
-   * stake and never disturbs the ladder of the card */
-  if (flatRowsOf(match).indexOf(key) >= 0) {
-    return roundStake(base * C.EXTRA_PCT / 100, step);
-  }
-  pct = ladderPct(st.ladder, key, odds);
-  if (!(pct > 0)) { return 0; }
-  return roundStake(base * pct / 100, step);
+  /* the RULES engine: the row's share of the match total (`rp` is the split of
+   * the whole card, so computeMatch solves it once and reuses it) */
+  return r2((rp || rulesPlan(st, match, bank)).legs[key] || 0);
 }
 /* The effective stake: a hand-typed value wins, otherwise the auto value. */
-function stakeOf(st, match, key, plan, bank) {
+function stakeOf(st, match, key, plan, bank, rp) {
   var row = match && match.rows ? match.rows[key] : null;
   if (!row || !isVisible(match, key)) { return 0; }
   if (row.manual) { return parseStake(row.stake); }
-  return autoStake(st, match, key, parseOdd(row.odds), plan, bank);
+  return autoStake(st, match, key, parseOdd(row.odds), plan, bank, rp);
 }
 function toneOf(net) {
   var v = r2(net);
@@ -1645,6 +1735,9 @@ function computeMatch(st, match, bank, noSelf) {
   var freeKassa = (bank === undefined || bank === null) ? bankrollOf(st) : Number(bank);
   var bk = noSelf ? freeKassa : selfBasisOf(st, match, freeKassa);
   var plan = stakeModeOf(match) === "OPTIMAL" ? dutchPlan(st, match, bk) : null;
+  /* the RULES engine splits one match TOTAL over the active rows, so the split
+   * of the whole card is solved once here and reused by every row */
+  var rules = plan ? null : rulesPlan(st, match, bk);
   var lines = {}, i, k, row, odds, stake, auto, mark, total = 0, manual = 0;
   /* the ONE card-level Pelattu flag: every active row of a placed card counts in
    * the day summary, so the tick covers the whole ticket */
@@ -1656,8 +1749,8 @@ function computeMatch(st, match, bank, noSelf) {
     k = C.ROWS[i];
     row = (match.rows && match.rows[k]) ? match.rows[k] : blankRow();
     odds = parseOdd(row.odds);
-    stake = stakeOf(st, match, k, plan, bk);
-    auto = autoStake(st, match, k, odds, plan, bk);
+    stake = stakeOf(st, match, k, plan, bk, rules);
+    auto = autoStake(st, match, k, odds, plan, bk, rules);
     mark = markOf(row.mark);
     lines[k] = {
       key: k, label: labelOf(match, k), hint: ROW_HINTS[k], odds: odds,
@@ -1735,8 +1828,10 @@ function computeMatch(st, match, bank, noSelf) {
   return {
     title: normStr(match.title), target: match.target === 2 ? 2 : 1, mode: match.mode,
     format: formatOf(match), sets: setsToWin(match), outcomes6: board.length > 4,
-    stakeMode: stakeModeOf(match), plan: plan, base: baseOf(st, match, bk),
+    stakeMode: stakeModeOf(match), plan: plan, rules: rules, base: baseOf(st, match, bk),
     budget: plan ? plan.budget : 0,
+    /* the RULES target: PANOS EUR is the match total of this card */
+    target: rules ? rules.target : 0,
     lines: lines, total: total, placedStake: placedStake, placedCount: placedCount,
     placed: placedFlag,
     stakedCount: stakedCount, outcomes: outcomes, result: result, realized: realized,
@@ -2033,6 +2128,10 @@ function parseStateText(text) {
   return st;
 }
 /* ---- 5c. the shipped demo fixtures (also ?preset=underdog|favorite) ----- */
+/* A RULES card stakes ONE match total: the demo cards carry a PANOS of 5.00 EUR
+ * (five priced rows x 1.00) / 1.80 EUR (the 1.00 + 0.50 + 0.30 favourite
+ * ladder), so the demo arithmetic reads exactly like a 1.00 flat row while the
+ * engine really splits the card total. */
 function fixtureUnderdog() {
   var st = blankState();
   st.baseStake = "1.00";
@@ -2040,11 +2139,13 @@ function fixtureUnderdog() {
   var a = st.matches[0];
   a.title = "Otto Virtanen - Jacob Fearnley";
   a.target = 1; a.mode = "UNDERDOG"; a.stakeMode = "RULES";
+  a.baseStake = "5.00";
   a.rows.win.odds = "3.40"; a.rows.m20.odds = "6.00"; a.rows.m21.odds = "6.50";
   a.rows.m12.odds = "4.20"; a.rows.o25.odds = "2.10";
   var b = st.matches[1];
   b.title = "Emil Ruusuvuori vs Alex Molcan";
   b.target = 2; b.mode = "UNDERDOG"; b.stakeMode = "RULES";
+  b.baseStake = "5.00";
   b.rows.win.odds = "2.65"; b.rows.m20.odds = "5.50"; b.rows.m21.odds = "5.00";
   b.rows.m12.odds = "3.90"; b.rows.o25.odds = "1.95";
   return st;
@@ -2056,6 +2157,10 @@ function fixtureFavorite() {
   var a = st.matches[0];
   a.title = "Jannik Sinner - Holger Rune";
   a.target = 1; a.mode = "FAVORITE"; a.stakeMode = "RULES";
+  /* the match total = 1.00 + 0.50 + 0.30 (Voitto 1.00, 2-0 0.50, 2-1 0.30) */
+  a.baseStake = "1.80";
+  /* the dutching budget stays the rounded 1.00 of the earlier demo */
+  a.totalStake = "1.00";
   a.rows.win.odds = "1.45"; a.rows.m20.odds = "2.60"; a.rows.m21.odds = "4.40";
   return st;
 }
@@ -2108,6 +2213,8 @@ function fixtureBo5() {
   a = st.matches[0];
   a.title = "Jannik Sinner - Carlos Alcaraz";
   a.target = 1; a.mode = "FAVORITE"; a.format = "bo5"; a.stakeMode = "RULES";
+  /* the match total = the Bo5 ladder 1.00 + 0.50 + 0.35 + 0.25 = 2.10 */
+  a.baseStake = "2.10";
   a.rows.win.odds = "1.15";
   a.rows.m30.odds = "2.10";
   a.rows.m31.odds = "3.40";
@@ -2117,6 +2224,8 @@ function fixtureBo5() {
   b.target = 1; b.mode = "UNDERDOG"; b.format = "bo5";
   b.stakeMode = "OPTIMAL";
   b.totalStake = "5.00";
+  /* the RULES switch of this card (T75) reads its 5.00 as the match total */
+  b.baseStake = "5.00";
   b.rows.win.odds = "5.50";
   b.rows.m31.odds = "13.00";
   b.rows.m32.odds = "11.00";
@@ -2202,6 +2311,7 @@ var SelfTest = (function () {
                         /*           reservation (no self-shrinking)       */
     suiteStakeDefault(A);/* T86    OPTIMAL default + old RULES data        */
     suiteLadderGate(A); /* T87      the 2-1 >= 4.00 gate + 25 % insurance  */
+    suiteRulesTotal(A); /* T88      the RULES total pool (PANOS = match total) */
     suiteDom(A);        /* T40..T48 + T58..T59 the live DOM                */
     durationMs = nowMs() - t0;
     return {
@@ -2218,11 +2328,13 @@ function mkNet(st, match, key) {
   for (i = 0; i < outs.length; i++) { if (outs[i].key === key) { return outs[i].net; } }
   return NaN;
 }
-/* ---- T1..T9: flat UNDERDOG staking, manual overrides, rounding --------- */
+/* ---- T1..T9: the RULES total split, manual overrides, rounding --------- */
 function suiteStake(A) {
-  var st = blankState(), m = st.matches[0], res;
+  var st = blankState(), m = st.matches[0], res, plan, ok, i, rows = ROWS_BO3.slice(0);
   st.baseStake = "1.00";
-  /* the fresh card now defaults to dutching; this suite pins the RULES engine */
+  /* the fresh card now defaults to dutching; this suite pins the RULES engine,
+   * where the typed PANOS EUR is the TOTAL stake of the whole match and is
+   * split over the active rows (S29) */
   m.stakeMode = "RULES";
   A.num("T1 a fresh state opens two blank match cards", 2, st.matches.length);
   A.num("T1 a blank card carries no stake at all", 0, computeMatch(st, m).total);
@@ -2230,43 +2342,74 @@ function suiteStake(A) {
   m.rows.win.odds = "3.40"; m.rows.m20.odds = "6.00"; m.rows.m21.odds = "6.50";
   m.rows.m12.odds = "4.20"; m.rows.o25.odds = "2.10";
   res = computeMatch(st, m);
-  A.num("T2 UNDERDOG: five filled markets stake 5 x 1.00 = 5.00", 5, res.total);
-  A.num("T2 UNDERDOG: Voitto carries the full base stake", 1, res.lines.win.stake);
-  A.num("T2 UNDERDOG: O2.5 carries the full base stake too", 1, res.lines.o25.stake);
-  A.num("T2 UNDERDOG: five rows are staked", 5, res.stakedCount);
-  A.num("T2 UNDERDOG: the flat style ignores the odds value", 1, res.lines.m20.stake);
+  plan = res.rules;
+  A.num("T2 the 1.00 PANOS is the TOTAL stake of the card", 1, plan.target, 1e-9);
+  A.num("T2 UNDERDOG: it is split evenly over the five rows (5 x 0.20)", 1, res.total);
+  A.num("T2 ... so Voitto carries its 0.20 share", 0.20, res.lines.win.stake);
+  A.num("T2 ... and O2.5 exactly the same share", 0.20, res.lines.o25.stake);
+  A.num("T2 ... with five rows staked", 5, res.stakedCount);
+  A.num("T2 the flat style gives every row the weight 1.00", 1, plan.weights.m20);
+  A.num("T2 ... so the weights sum to 5.00", 5, plan.sumWeights);
+  A.num("T2 ... and the split pool is the whole PANOS", 1, plan.pool);
+  A.num("T2 ... not the 5 x 1.00 of the old per-row base (5.00)", 1, res.total);
+  ok = 0;
+  for (i = 0; i < rows.length; i++) {
+    if (isStepValue(res.lines[rows[i]].stake, 0.05)) { ok++; }
+  }
+  A.num("T2 every share is a whole 0.05 step", 5, ok);
   m.rows.o25.odds = "1.00";
   res = computeMatch(st, m);
   A.zero("T3 an odds of exactly 1.00 is not stakeable", res.lines.o25.stake);
-  A.num("T3 ... so only four rows are staked", 4, res.stakedCount);
-  A.num("T3 ... and the total drops to 4.00", 4, res.total);
+  A.num("T3 ... so only four rows take part", 4, res.stakedCount);
+  A.num("T3 ... each of them a quarter of the 1.00 (0.25)", 0.25, res.lines.win.stake);
+  A.num("T3 ... and the card total stays the typed 1.00", 1, res.total, 1e-9);
   m.rows.o25.odds = "";
   A.zero("T4 clearing the odds clears the stake", mkStake(st, m, "o25"));
-  m.rows.win.stake = "2.50"; m.rows.win.manual = true;
+  A.num("T4 ... and the other four keep their 0.25", 0.25, mkStake(st, m, "m12"));
+  m.rows.o25.odds = "2.10";
+  /* a hand-typed row is taken OUT of the pool first (S29) */
+  m.rows.win.stake = "0.20"; m.rows.win.manual = true;
   res = computeMatch(st, m);
-  A.num("T5 a hand-typed stake overrides the flat base (2.50)", 2.5, res.lines.win.stake);
-  A.num("T5 ... and the match total follows (2.50 + 3 x 1.00)", 5.5, res.total);
+  A.num("T5 a hand-typed stake overrides the split (0.20)", 0.2, res.lines.win.stake);
+  A.num("T5 ... and is subtracted from the split pool (0.80)", 0.8, res.rules.pool, 1e-9);
+  A.num("T5 ... which the four other rows share (0.20 each)", 0.2, res.lines.m20.stake);
+  A.num("T5 ... so the card total stays the typed 1.00", 1, res.total, 1e-9);
   A.ok("T5 ... and the row is flagged as a manual override", res.lines.win.manual);
+  A.num("T5 ... reported on the RULES plan", 0.2, res.rules.manualStake, 1e-9);
   m.rows.win.manual = false; m.rows.win.stake = "";
-  A.num("T5 dropping the override restores the 1.00 base", 1, mkStake(st, m, "win"));
+  A.num("T5 dropping the override restores the 0.20 share", 0.2, mkStake(st, m, "win"));
   m.rows.m20.stake = "0"; m.rows.m20.manual = true;
   A.zero("T6 a manual 0.00 zeroes one row", mkStake(st, m, "m20"));
-  A.num("T6 ... and the total drops to 3.00", 3, computeMatch(st, m).total);
+  A.num("T6 ... and the four other rows take 0.25 each", 0.25, mkStake(st, m, "m21"));
+  A.num("T6 ... so the card total stays the 1.00 PANOS", 1, computeMatch(st, m).total, 1e-9);
+  A.num("T6 ... over four staked rows", 4, computeMatch(st, m).stakedCount);
   m.rows.m20.manual = false; m.rows.m20.stake = "";
   m.baseStake = "2.00";
-  A.num("T7 a card base stake overrides the day default", 2, mkStake(st, m, "win"));
-  A.num("T7 ... four staked rows x 2.00 = 8.00", 8, computeMatch(st, m).total);
+  A.num("T7 a card PANOS overrides the day default (2.00)", 2, computeMatch(st, m).rules.target, 1e-9);
+  A.num("T7 ... so five rows carry a 0.40 share", 0.4, mkStake(st, m, "win"));
+  A.num("T7 ... and the card total is the 2.00 (never 5 x 2.00)", 2, computeMatch(st, m).total, 1e-9);
   m.baseStake = "";
-  A.num("T7 blanking the card base falls back to the day default", 1, mkStake(st, m, "win"));
+  A.num("T7 blanking the card PANOS falls back to the day default", 1,
+    computeMatch(st, m).rules.target, 1e-9);
+  A.num("T7 ... so the row share drops back to 0.20", 0.20, mkStake(st, m, "win"));
   st.baseStake = "0.33";
   st.step = 0.05;
-  A.num("T8 step 0.05 rounds a 0.33 base up to 0.35", 0.35, mkStake(st, m, "win"));
+  res = computeMatch(st, m);
+  A.num("T8 step 0.05 rounds the 0.33 PANOS to a 0.35 target", 0.35, res.rules.target, 1e-9);
+  A.num("T8 ... so every row share rounds to one tick (0.05)", 0.05, res.lines.win.stake);
+  A.num("T8 ... and the realised total is their sum (0.25)", 0.25, res.total, 1e-9);
   st.step = 0.1;
-  A.num("T8 step 0.10 rounds a 0.33 base to 0.30", 0.3, mkStake(st, m, "win"));
+  res = computeMatch(st, m);
+  A.num("T8 step 0.10 rounds the 0.33 PANOS to a 0.30 target", 0.30, res.rules.target, 1e-9);
+  A.num("T8 ... a 0.06 share rounds up to one whole tick (0.10)", 0.1, res.lines.win.stake);
+  A.num("T8 ... so five rows realise 0.50, a step above the target", 0.5, res.total, 1e-9);
   st.step = 0.01;
-  A.num("T8 step 0.01 keeps the cent (0.33)", 0.33, mkStake(st, m, "win"));
+  res = computeMatch(st, m);
+  A.num("T8 step 0.01 keeps the cent target (0.33)", 0.33, res.rules.target, 1e-9);
+  A.num("T8 ... and pays a 0.07 share", 0.07, res.lines.win.stake);
   st.baseStake = "1.00";
-  A.num("T9 the default step keeps a whole euro exact", 1, mkStake(st, m, "win"));
+  st.step = 0.05;
+  A.num("T9 the default step keeps a whole euro as the 0.20 share", 0.2, mkStake(st, m, "win"));
   m.rows.win.odds = "2,50";
   A.num("T9 a comma decimal odds value parses (2,50)", 2.5, computeMatch(st, m).lines.win.odds);
   m.rows.win.odds = " 3.40 ";
@@ -2276,7 +2419,7 @@ function suiteStake(A) {
   A.num("T9 roundStake(0.33, 0.10) rounds to 0.30", 0.3, roundStake(0.33, 0.1));
   A.num("T9 roundStake(0.35, 0.10) rounds to 0.40", 0.4, roundStake(0.35, 0.1));
 }
-/* ---- T10..T19: the FAVORITE odds ladders ------------------------------- */
+/* ---- T10..T19: the FAVORITE odds ladders (as WEIGHTS of the total) ------ */
 function suiteLadder(A) {
   var st = blankState(), m = st.matches[0], res;
   st.baseStake = "10.00";
@@ -2284,47 +2427,66 @@ function suiteLadder(A) {
   m.stakeMode = "RULES";
   m.rows.win.odds = "1.45";
   res = computeMatch(st, m);
-  A.num("T10 FAVORITE: Voitto always stakes 100 % of the base", 10, res.lines.win.stake);
+  A.num("T10 FAVORITE: Voitto alone takes the whole 10.00 total", 10, res.lines.win.stake);
+  A.num("T10 FAVORITE: its weight is 100 %", 1, rulesWeight(st, m, "win", 1.45));
   A.zero("T10 FAVORITE: an empty 2-0 row stakes nothing", res.lines.m20.stake);
   A.num("T10 FAVORITE: only Voitto is staked", 1, res.stakedCount);
   A.zero("T10 FAVORITE: the hidden 1-2 row stakes nothing", res.lines.m12.stake);
-  A.zero("T10 FAVORITE: the hidden O2.5 row stakes nothing", res.lines.o25.stake);
+  A.zero("T10 FAVORITE: the visible O2.5 row takes no weight", res.lines.o25.stake);
+  A.zero("T10 ... because its weight is 0", rulesWeight(st, m, "o25", 2.20));
   A.str("T10 FAVORITE: the four default rows are Voitto / 2-0 / 2-1 / O2.5",
     "win,m20,m21,o25", visibleRows(m).join(","));
   m.rows.m20.odds = "2.00";
-  A.num("T11 2-0 @ 2.00 -> 50 % of 10.00 = 5.00", 5, mkStake(st, m, "m20"));
+  res = computeMatch(st, m);
+  A.num("T11 2-0 @ 2.00 takes the 50 % band weight (0.50)", 0.5, rulesWeight(st, m, "m20", 2.00));
+  A.num("T11 ... so the 10.00 splits into 6.65 + 3.35", 3.35, res.lines.m20.stake);
+  A.num("T11 ... Voitto keeping its 6.65", 6.65, res.lines.win.stake);
+  A.num("T11 ... and the card total stays the typed 10.00", 10, res.total, 1e-9);
   m.rows.m20.odds = "2.99";
-  A.num("T11 2-0 @ 2.99 -> still band 1 (5.00)", 5, mkStake(st, m, "m20"));
+  A.num("T11 2-0 @ 2.99 -> still band 1 (weight 0.50)", 0.5, rulesWeight(st, m, "m20", 2.99));
   m.rows.m20.odds = "3.00";
-  A.num("T11 2-0 @ 3.00 -> band 2, 40 % = 4.00", 4, mkStake(st, m, "m20"));
+  A.num("T11 2-0 @ 3.00 -> band 2, weight 0.40", 0.4, rulesWeight(st, m, "m20", 3.00));
   m.rows.m20.odds = "3.99";
-  A.num("T11 2-0 @ 3.99 -> still band 2 (4.00)", 4, mkStake(st, m, "m20"));
+  A.num("T11 2-0 @ 3.99 -> still band 2 (0.40)", 0.4, rulesWeight(st, m, "m20", 3.99));
   m.rows.m20.odds = "4.00";
-  A.zero("T11 2-0 @ 4.00 falls outside the ladder -> 0.00", mkStake(st, m, "m20"));
+  A.zero("T11 2-0 @ 4.00 falls outside the ladder -> weight 0", rulesWeight(st, m, "m20", 4.00));
+  A.zero("T11 ... so the row stakes nothing", mkStake(st, m, "m20"));
   m.rows.m20.odds = "1.99";
   A.zero("T11 2-0 @ 1.99 falls outside the ladder -> 0.00", mkStake(st, m, "m20"));
   m.rows.m20.odds = "2.50";
-  A.num("T11 2.50 is back inside band 1 (5.00)", 5, mkStake(st, m, "m20"));
+  A.num("T11 2.50 is back inside band 1 (0.50)", 0.5, rulesWeight(st, m, "m20", 2.50));
   m.rows.m21.odds = "4.50";
-  A.num("T12 2-1 @ 4.50 -> 30 % of 10.00 = 3.00", 3, mkStake(st, m, "m21"));
+  A.num("T12 2-1 @ 4.50 takes the 30 % band weight (0.30)", 0.3, rulesWeight(st, m, "m21", 4.50));
   m.rows.m21.odds = "4.00";
-  A.num("T12 2-1 @ 4.00 passes the '>= 4.00' gate -> 3.00", 3, mkStake(st, m, "m21"));
+  A.num("T12 2-1 @ 4.00 passes the '>= 4.00' gate (0.30)", 0.3, rulesWeight(st, m, "m21", 4.00));
   m.rows.m21.odds = "3.99";
-  A.zero("T12 2-1 @ 3.99 stays below the gate -> 0.00", mkStake(st, m, "m21"));
+  A.zero("T12 2-1 @ 3.99 stays below the gate -> weight 0", rulesWeight(st, m, "m21", 3.99));
   m.rows.m21.odds = "4.01";
-  A.num("T12 2-1 @ 4.01 passes the gate -> 3.00", 3, mkStake(st, m, "m21"));
+  A.num("T12 2-1 @ 4.01 passes the gate (0.30)", 0.3, rulesWeight(st, m, "m21", 4.01));
   m.rows.m21.odds = "12.00";
-  A.num("T12 2-1 @ 12.00 has no upper bound -> 3.00", 3, mkStake(st, m, "m21"));
+  A.num("T12 2-1 @ 12.00 has no upper bound (0.30)", 0.3, rulesWeight(st, m, "m21", 12.00));
   res = computeMatch(st, m);
-  A.num("T13 FAVORITE total = 10.00 + 5.00 + 3.00 = 18.00", 18, res.total);
-  A.num("T13 ... three markets are staked", 3, res.stakedCount);
+  A.num("T13 FAVORITE total = the typed 10.00 (weights 1.00 + 0.50 + 0.30)", 10, res.total, 1e-9);
+  A.num("T13 ... Voitto carries 5.55 of it", 5.55, res.lines.win.stake);
+  A.num("T13 ... 2-0 2.80", 2.80, res.lines.m20.stake);
+  A.num("T13 ... and 2-1 1.65", 1.65, res.lines.m21.stake);
+  A.num("T13 ... over three staked markets", 3, res.stakedCount);
   st.ladder = { m20: [{ min: 1.5, max: 3, pct: 20 }], m21: [{ min: 3, max: 0, pct: 10 }] };
-  A.num("T14 a custom 2-0 band (20 %) re-scales the stake to 2.00", 2, mkStake(st, m, "m20"));
-  A.num("T14 a custom 2-1 band (10 %) re-scales the stake to 1.00", 1, mkStake(st, m, "m21"));
+  res = computeMatch(st, m);
+  A.num("T14 a custom 2-0 band (20 %) re-weights the row to 0.20", 0.2,
+    rulesWeight(st, m, "m20", 2.5));
+  A.num("T14 ... so 2-0 takes 1.55 of the 10.00", 1.55, res.lines.m20.stake);
+  A.num("T14 a custom 2-1 band (10 %) re-weights the row to 0.10", 0.1,
+    rulesWeight(st, m, "m21", 12));
+  A.num("T14 ... so 2-1 takes 0.75", 0.75, res.lines.m21.stake);
   A.num("T14 the custom bands are read from the state, not from constants", 20,
     ladderPct(st.ladder, "m20", 2.5));
   st.ladder = { m20: [{ min: 2, max: 3, pct: 250 }], m21: [] };
-  A.num("T15 a 250 % band is clamped to 100 % (10.00)", 10, mkStake(st, m, "m20"));
+  res = computeMatch(st, m);
+  A.num("T15 a 250 % band is clamped to a 100 % weight (1.00)", 1,
+    rulesWeight(st, m, "m20", 2.5));
+  A.num("T15 ... so Voitto and 2-0 split the 10.00 evenly (5.00)", 5,
+    res.lines.m20.stake);
   A.zero("T15 an empty 2-1 ladder stakes nothing", mkStake(st, m, "m21"));
   A.num("T15 normalizeLadder clamps a stored 250 % to 100 %", 100,
     normalizeLadder({ m20: [{ min: 2, max: 3, pct: 250 }] }).m20[0].pct);
@@ -2334,23 +2496,32 @@ function suiteLadder(A) {
   m.rows.m12.odds = "5.00";
   m.rows.o25.odds = "2.20";
   res = computeMatch(st, m);
-  A.num("T16 the shown 1-2 insurance row takes 25 % of the base (0.50)", 0.5, res.lines.m12.stake);
+  A.num("T16 the shown 1-2 insurance row weighs a quarter of Voitto (0.25)", 0.25,
+    res.rules.weights.m12);
+  A.num("T16 ... so it takes 0.25 of the 2.00 total", 0.25, res.lines.m12.stake);
   A.zero("T16 the always-visible O2.5 row waits for a stake of its own", res.lines.o25.stake);
-  A.num("T16 ... while 2-0 keeps its ladder share (50 % of 2.00)", 1, res.lines.m20.stake);
-  A.num("T16 the shown-extras total = 2.00 + 1.00 + 0.60 + 0.50", 4.1, res.total);
+  A.num("T16 ... while 2-0 keeps its 50 % weight (0.50)", 0.50, res.lines.m20.stake);
+  A.num("T16 the shown-extras total stays the typed 2.00 (natural 2.05)", 2.05, res.total, 1e-9);
   m.rows.o25.manual = true;
-  m.rows.o25.stake = "1.50";
-  A.num("T16 a hand-typed O2.5 stake is honoured (1.50)", 1.5, mkStake(st, m, "o25"));
-  A.num("T16 ... lifting the card total to 5.60", 5.6, computeMatch(st, m).total);
+  m.rows.o25.stake = "0.50";
+  res = computeMatch(st, m);
+  A.num("T16 a hand-typed O2.5 stake is honoured (0.50)", 0.50, res.lines.o25.stake);
+  A.num("T16 ... and is taken out of the pool (1.50 left)", 1.50, res.rules.pool, 1e-9);
+  A.num("T16 ... so the card total returns to the typed 2.00", 2.00, res.total, 1e-9);
+  A.num("T16 ... with Voitto down to 0.75", 0.75, res.lines.win.stake);
   m.rows.o25.manual = false;
   m.rows.o25.stake = "";
   m.showExtras = false;
   res = computeMatch(st, m);
   A.zero("T16 hiding the extras zeroes the 1-2 row again", res.lines.m12.stake);
-  A.num("T16 ... and the match total falls back to 3.60", 3.6, res.total);
+  A.num("T16 ... and the three ladder rows split the 2.00 (1.10 + 0.55 + 0.35)", 2.00,
+    res.total, 1e-9);
+  A.num("T16 ... 2-1 taking its 0.35 share", 0.35, res.lines.m21.stake);
   st.step = 0.1;
-  A.num("T17 a 0.10 step keeps the 50 % share at 1.00", 1, mkStake(st, m, "m20"));
-  A.num("T17 ... and the 30 % share at 0.60", 0.6, mkStake(st, m, "m21"));
+  res = computeMatch(st, m);
+  A.num("T17 a 0.10 step keeps the 50 % weight at 0.60", 0.60, res.lines.m20.stake);
+  A.num("T17 ... and the 30 % weight at 0.30", 0.30, res.lines.m21.stake);
+  A.num("T17 ... so the three rows still spend the 2.00 target", 2.00, res.total, 1e-9);
   A.num("T17 a 0.50 base at 30 % rounds 0.15 up to 0.20", 0.2, roundStake(0.5 * 30 / 100, 0.1));
   st.baseStake = "0.20";
   A.num("T17 a 0.20 base at 30 % rounds 0.06 up to 0.10", 0.1, roundStake(0.2 * 30 / 100, 0.1));
@@ -2358,9 +2529,12 @@ function suiteLadder(A) {
   st.step = 0.01;
   m.rows.m20.odds = "";
   m.mode = "UNDERDOG";
-  A.num("T18 switching back to UNDERDOG restores the flat base (10.00)", 10, mkStake(st, m, "win"));
+  res = computeMatch(st, m);
+  A.num("T18 switching back to UNDERDOG splits the 10.00 evenly (2.50)", 2.50,
+    res.lines.win.stake);
   A.num("T18 ... and 1-2 becomes visible again (five rows)", 5, visibleRows(m).length);
-  A.num("T18 ... and it takes the flat base too", 10, mkStake(st, m, "m12"));
+  A.num("T18 ... taking the same 2.50 share", 2.50, res.lines.m12.stake);
+  A.num("T18 ... so the card still stakes the typed 10.00", 10, res.total, 1e-9);
   m.mode = "FAVORITE";
   A.zero("T19 a FAVORITE 2-0 without odds stakes nothing", mkStake(st, m, "m20"));
   A.str("T19 ladderPct of an unknown key reads 0", "0", A.fmt(ladderPct(st.ladder, "zzz", 3)));
@@ -2385,13 +2559,14 @@ function boxNotes(res) {
 }
 function suiteMatrix(A) {
   var st = blankState(), m = st.matches[0], res, box = {}, i, outs;
-  st.baseStake = "1.00";
+  /* a RULES card stakes ONE total: 5.00 over the five priced 1.00 rows */
+  st.baseStake = "5.00";
   m.stakeMode = "RULES";
   m.rows.win.odds = "3.00"; m.rows.m20.odds = "6.00"; m.rows.m21.odds = "7.00";
   m.rows.m12.odds = "4.00"; m.rows.o25.odds = "2.00";
   res = computeMatch(st, m);
   for (i = 0; i < res.outcomes.length; i++) { box[res.outcomes[i].key] = res.outcomes[i]; }
-  A.num("T20 the match total stake is 5 x 1.00 = 5.00", 5, res.total);
+  A.num("T20 the match total is the typed PANOS (5 x 1.00 = 5.00)", 5, res.total);
   A.str("T20 the four boxes are labelled 2-0 / 2-1 / 1-2 / 0-2", "2-0,2-1,1-2,0-2", boxLabels(res));
   A.num("T21 2-0 collects Voitto + 2-0 (3.00 + 6.00)", 9, box.m20.ret);
   A.num("T21 2-0 net = 9.00 - 5.00 = +4.00", 4, box.m20.net);
@@ -2412,15 +2587,24 @@ function suiteMatrix(A) {
   A.num("T26 the best case is the 2-1 net (+7.00)", 7, res.best);
   A.num("T26 the worst case is the 0-2 net (-5.00)", -5, res.worst);
   m.rows.m12.stake = "0"; m.rows.m12.manual = true;
-  A.num("T27 zeroing the 1-2 row drops the total to 4.00", 4, computeMatch(st, m).total);
-  A.num("T27 ... and the 1-2 box now returns only O2.5 (2.00)", 2, mkRet(st, m, "m12"));
+  /* the user also types the 4.00 total of the four remaining rows: the zeroed
+   * row keeps its 0.00 and the other four split the pool evenly (1.00) */
+  m.baseStake = "4.00";
+  A.num("T27 a 0.00 row keeps its 0.00 of the 4.00 total", 4, computeMatch(st, m).total);
+  A.num("T27 ... and the four other rows keep their 1.00 share", 1,
+    computeMatch(st, m).lines.m20.stake);
+  A.num("T27 ... so the 1-2 box now returns only O2.5 (2.00)", 2, mkRet(st, m, "m12"));
   A.num("T27 ... so its net is -2.00", -2, mkNet(st, m, "m12"));
   m.rows.m12.manual = false; m.rows.m12.stake = "";
   m.rows.o25.odds = "";
+  /* again the typed total follows the three priced rows (3.00) */
+  m.baseStake = "4.00";
   A.num("T28 without O2.5 the 2-1 box collects 3.00 + 7.00", 10, mkRet(st, m, "m21"));
   A.num("T28 ... and its net is +6.00 of a 4.00 stake", 6, mkNet(st, m, "m21"));
   A.num("T28 ... while the 1-2 box falls to a single leg (4.00)", 4, mkRet(st, m, "m12"));
   m.rows.win.odds = "";
+  /* three priced rows -> the user types the 3.00 total */
+  m.baseStake = "3.00";
   A.num("T29 without Voitto the 2-0 box collects only 2-0 (6.00)", 6, mkRet(st, m, "m20"));
   A.num("T29 ... and its net is +3.00 on a 3.00 stake", 3, mkNet(st, m, "m20"));
   outs = computeMatch(blankState(), blankState().matches[0]).outcomes;
@@ -2709,9 +2893,11 @@ function suiteDom(A) {
     A.ok("T46 a hand-typed stake flags the row as manual",
       card.querySelector('input[data-f="stake"][data-row="win"]').classList.contains("manual"),
       "the manual class is missing");
-    A.str("T46 ... and the 2-0 box follows the bigger stake (+9.20)", "+9.20 \u20AC",
+    /* the 3.00 hand-typed row leaves the pool: the four other rows split the
+     * remaining 2.00 of the 5.00 card total (0.50 each) */
+    A.str("T46 ... and the 2-0 box follows the bigger stake (+8.20)", "+8.20 \u20AC",
       domText(card, '[data-res-box="m20"] [data-net]'));
-    A.str("T46 ... and the 2-0 gross return grows to 16.20", "R 16.20 \u20AC",
+    A.str("T46 ... and the 2-0 gross return grows to 13.20", "R 13.20 \u20AC",
       domText(card, '[data-res-box="m20"] [data-ret]'));
     fire(card.querySelector('[data-act="auto"][data-row="win"]'), "click");
     card = doc.querySelector("#matches .card");
@@ -2735,7 +2921,9 @@ function suiteDom(A) {
     app.settings.apply();
     A.ok("T48 TALLENNA closes the modal", doc.getElementById("setModal").hidden,
       "the modal stayed open");
-    A.num("T48 a 25 % band restakes 2-0 at 0.25", 0.25,
+    /* the 25 % band is a WEIGHT: 2-0 drops from 0.50 to 0.25, the total 1.80
+     * splits 1.16 / 0.30 / 0.34 ... -> rounded 1.15 / 0.30 / 0.35 */
+    A.num("T48 a 25 % band re-weights 2-0 (0.30 of the 1.80 total)", 0.30,
       parseFloat(doc.querySelector('[data-match="0"] input[data-f="stake"][data-row="m20"]').value));
     A.num("T48 ... and the state keeps the new share", 25, app.state().ladder.m20[0].pct);
     app.settings.open();
@@ -2896,7 +3084,7 @@ function suiteScrub(A) {
     !hasProp(verbose.matches[0], "booker"));
   A.str("T49 ... and keeps the verbose title", "A vs B", verbose.matches[0].title);
   A.num("T49 a stale booker never reaches the engine result", 1, computeState(st).count);
-  A.num("T49 ... nor the stake", 5, computeState(st).total);
+  A.num("T49 ... nor the stake (the 1.00 PANOS split over five rows)", 1, computeState(st).total);
   A.num("T49 the live card renders no booker input", 0,
     document.querySelectorAll('[data-f="booker"]').length);
   A.num("T49 ... but exactly one stake field per card",
@@ -3174,7 +3362,8 @@ function suiteResult(A) {
 /* ---- T60..T62: the engine-level Osuma / Huti / Avoin verdict ------------ */
 function suiteMarks(A) {
   var st = blankState(), m = st.matches[0], res, marks, keys = C.ROWS.slice(0), i, q, out;
-  st.baseStake = "1.00";
+  /* the 5.00 PANOS of the five priced rows (1.00 each) */
+  st.baseStake = "5.00";
   m.stakeMode = "RULES";
   A.str("T60 markOf('O') is an Osuma", MARK_HIT, markOf("O"));
   A.str("T60 markOf('osuma') is an Osuma", MARK_HIT, markOf("osuma"));
@@ -3498,13 +3687,16 @@ function suiteRoundStep(A) {
   A.num("T67 the shipped 0.10 floor is two 0.05 ticks", 2, minTicksOf(st, 0.05));
   A.num("T67 ... and ten 0.01 ticks at a cent step", 10, minTicksOf(st, 0.01));
   A.num("T67 a 2.00 budget is 40 ticks at 0.05", 40, Math.round(2 / 0.05));
-  /* a 0.05-step UNDERDOG card: every stake is a nickel */
+  /* a 0.05-step UNDERDOG card: every share is a nickel */
   st.baseStake = "0.33";
   st.matches[0].stakeMode = "RULES";
   st.matches[0].rows.win.odds = "3.40";
   st.matches[0].rows.m20.odds = "6.00";
-  A.num("T67 a 0.33 rule base is staked as 0.35", 0.35, mkStake(st, st.matches[0], "win"));
-  A.ok("T67 ... which is a whole 0.05 step", isStepValue(0.35, 0.05), "0.35");
+  A.num("T67 a 0.33 PANOS is rounded to a 0.35 match total", 0.35,
+    computeMatch(st, st.matches[0]).rules.target, 1e-9);
+  A.num("T67 ... and each of the two rows takes 0.20 of it", 0.20,
+    mkStake(st, st.matches[0], "win"));
+  A.ok("T67 ... which is a whole 0.05 step", isStepValue(0.20, 0.05), "0.20");
   /* the dutching solver at the default step spends the budget exactly */
   f = dutchFixture("UNDERDOG",
     { win: "3.40", m20: "6.00", m21: "6.50", m12: "4.20", o25: "2.10" }, "2.00", 0.05);
@@ -3574,39 +3766,40 @@ function suiteBankroll(A) {
   A.zero("T68 a 0 % share stakes nothing", bankStakeOf(blank, 100));
   blank.stakePct = "2.00";
   A.num("T68 2 % of 250.00 is 5.00", 5, bankStakeOf(blank, 250), 1e-9);
-  /* the bank-weighted card: 2 % of 100.00 = 2.00 on every row */
+  /* the bank-weighted card: 2 % of 100.00 = the 2.00 TOTAL of the match */
   m = st.matches[0];
   m.fromBank = true;
+  /* one priced row, so the bank total is also that row's share */
+  m.rows.m20.odds = ""; m.rows.m21.odds = ""; m.rows.m12.odds = ""; m.rows.o25.odds = "";
   day = computeState(st);
-  A.num("T68 a bank card stakes 2 % of the kassa per row (2.00)", 2, day.matches[0].lines.win.stake);
-  A.num("T68 ... on all five rows", 10, day.matches[0].total);
-  A.num("T68 ... while a fixed card keeps its flat 1.00 rows", 5, day.matches[1].total);
+  A.num("T68 a bank card takes 2 % of the kassa as the match TOTAL (2.00)", 2,
+    day.matches[0].total, 1e-9);
+  A.num("T68 ... carried by its single priced row", 2, day.matches[0].lines.win.stake);
+  A.num("T68 ... while a fixed card keeps its five flat 1.00 rows", 5, day.matches[1].total);
   A.num("T68 ... and the kassa stays at 100.00", 100, day.bankroll);
-  /* a winning Osuma lifts the kassa and the stake scales up */
+  /* a winning Osuma lifts the kassa and the total scales up */
   m.rows.win.mark = MARK_HIT;
   day = computeState(st);
   A.num("T68 a winning row grows the kassa (105.04)", 105.04, day.bankroll);
   A.num("T68 ... by exactly the realised net (+5.04)", 5.04, day.bankrollNet);
   A.num("T68 ... which is the day realised net too", 5.04, day.realizedNet);
-  A.num("T68 ... so the bank stake scales up to 2.10", 2.10, day.matches[0].lines.win.stake);
-  A.num("T68 ... on every row (10.50)", 10.50, day.matches[0].total);
+  A.num("T68 ... so the bank total scales up to 2.10", 2.10, day.matches[0].lines.win.stake);
   A.num("T68 ... and the other card never moves", 5, day.matches[1].total);
-  /* a Huti drops it again: the stake scales back down */
+  /* a Huti drops it again: the total scales back down */
   m.rows.win.mark = MARK_MISS;
   day = computeState(st);
   A.num("T68 a losing row drops the kassa (98.05)", 98.05, day.bankroll);
   A.num("T68 ... by the realised net (-1.95)", -1.95, day.bankrollNet);
-  A.num("T68 ... scaling the bank stake down to 1.95", 1.95, day.matches[0].lines.win.stake);
-  A.num("T68 ... and the card total to 9.75", 9.75, day.matches[0].total);
+  A.num("T68 ... scaling the bank total down to 1.95", 1.95, day.matches[0].lines.win.stake);
   m.rows.win.mark = "";
   day = computeState(st);
   A.num("T68 clearing the verdict restores the 100.00 kassa", 100, day.bankroll);
-  A.num("T68 ... and the 2.00 bank stake", 2, day.matches[0].lines.win.stake);
+  A.num("T68 ... and the 2.00 bank total", 2, day.matches[0].lines.win.stake);
   /* a fixed card ignores the kassa completely */
   m.fromBank = false;
   m.baseStake = "3.00";
   fixedDay = computeState(st);
-  A.num("T68 a fixed card keeps its own 3.00 base", 3, fixedDay.matches[0].lines.win.stake);
+  A.num("T68 a fixed card keeps its own 3.00 PANOS", 3, fixedDay.matches[0].lines.win.stake);
   A.num("T68 ... even when the kassa moves", 100, fixedDay.bankroll);
   A.str("T68 ... and the payload keeps the fixed base", "3.00", exportState(st).m[0].bs);
   /* the same kassa drives an OPTIMAL (dutching) budget */
@@ -3708,6 +3901,13 @@ function suiteBankDom(A) {
     A.num("T70 ... with the 4 % share", 4, pctOf(app.state()));
     A.num("T70 ... so the bank stake is 2.00", 2, app.day().bankStake, 1e-9);
     A.str("T70 ... and the header follows", "50.00", kpiVal());
+    /* one priced row, so the derived bank TOTAL (4 % of the kassa) is also the
+     * row's share: 2.00 -> 2.20 -> 1.90 as the kassa moves */
+    app.state().matches[0].rows.m20.odds = "";
+    app.state().matches[0].rows.m21.odds = "";
+    app.state().matches[0].rows.m12.odds = "";
+    app.state().matches[0].rows.o25.odds = "";
+    app.refresh();
     card = doc.querySelector('#matches .card[data-match="0"]');
     A.ok("T70 every card offers the Kassasta toggle",
       card.querySelector('[data-act="bank"]') !== null);
@@ -3732,7 +3932,7 @@ function suiteBankDom(A) {
     A.str("T70 ... and the bank stake scales up to 2.20", "2.20",
       card.querySelector('input[data-f="base"]').value);
     A.str("T70 ... every row following (2.20)", "2.20",
-      card.querySelector('[data-row="m20"] input[data-f="stake"]').value);
+      card.querySelector('[data-row="win"] input[data-f="stake"]').value);
     /* a losing row drops it again */
     fire(card.querySelector('[data-act="mark"][data-row="win"]'), "click");
     card = doc.querySelector('#matches .card[data-match="0"]');
@@ -3748,7 +3948,7 @@ function suiteBankDom(A) {
     fire(card.querySelector('[data-act="bank"]'), "click");
     card = doc.querySelector('#matches .card[data-match="0"]');
     A.ok("T70 switching the toggle off clears the bank flag", !app.state().matches[0].fromBank);
-    A.str("T70 ... and the field returns to the stored (blank) base", "",
+    A.str("T70 ... and the field returns to the stored card PANOS", "5.00",
       card.querySelector('input[data-f="base"]').value);
     A.ok("T70 ... which is editable again", !card.querySelector('input[data-f="base"]').readOnly);
     fld = card.querySelector('input[data-f="base"]');
@@ -4373,26 +4573,34 @@ function suiteFavoriteDefaults(A) {
   A.str("T78 revealing the Bo5 extra appends 2-3 only", "win,m30,m31,m32,o35,m23",
     visibleRows(b5).join(","));
   b5.showExtras = false;
-  /* the RULES engine: the flat base belongs to Voitto and the shown extra only */
+  /* the RULES engine: Voitto takes the whole total, the extra a quarter weight */
   st.baseStake = "1.00";
   m.rows.win.odds = "1.50";
   m.rows.o25.odds = "2.20";
   res = computeMatch(st, m);
   A.zero("T78 a priced O2.5 still takes no automatic stake in RULES", res.lines.o25.stake);
-  A.num("T78 ... while Voitto keeps the flat base (1.00)", 1, res.lines.win.stake);
-  A.num("T78 ... so the card stakes the 1.00 base over one row", 1, res.total);
+  A.num("T78 ... while Voitto takes the whole 1.00 match total", 1, res.lines.win.stake);
+  A.num("T78 ... so the card stakes the 1.00 over one row", 1, res.total, 1e-9);
   m.showExtras = true;
   m.rows.m12.odds = "6.00";
   res = computeMatch(st, m);
-  A.num("T78 the revealed 1-2 takes the 25 % insurance share (0.25)", 0.25, res.lines.m12.stake);
-  A.num("T78 ... so the card stakes 1.25 over two rows", 1.25, res.total);
-  A.zero("T78 ... and O2.5 is still left at 0.00", res.lines.o25.stake);
+  A.num("T78 the revealed 1-2 weighs a quarter of Voitto (0.25)", 0.25, res.rules.weights.m12);
+  A.num("T78 ... so it takes 0.20 of the 1.00 total", 0.20, res.lines.m12.stake);
+  A.num("T78 ... where Voitto keeps 0.80", 0.80, res.lines.win.stake);
+  A.num("T78 ... and the card stakes the typed 1.00 over two rows", 1.00, res.total, 1e-9);
+  A.zero("T78 ... while O2.5 is still left at 0.00", res.lines.o25.stake);
   m.rows.o25.manual = true;
   m.rows.o25.stake = "0.80";
-  A.num("T78 a hand-typed O2.5 stake joins the total (2.05)", 2.05, computeMatch(st, m).total);
+  A.num("T78 a hand-typed O2.5 stake joins the total (1.05 with the floor lift)", 1.05,
+    computeMatch(st, m).total, 1e-9);
+  A.num("T78 ... leaving only its 0.20 remainder for the split pool", 0.20,
+    computeMatch(st, m).rules.pool, 1e-9);
+  A.num("T78 ... and the 0.10 floor lifts the 1-2 remainder", 0.10,
+    computeMatch(st, m).lines.m12.stake);
   m.rows.o25.manual = false;
   m.rows.o25.stake = "";
-  A.num("T78 clearing the hand-typed stake restores the 1.25", 1.25, computeMatch(st, m).total);
+  A.num("T78 clearing the hand-typed stake restores the 1.00", 1.00,
+    computeMatch(st, m).total, 1e-9);
   /* the Bo5 board behaves the same way */
   b5.rows.o35.odds = "1.90";
   b5.rows.win.odds = "1.20";
@@ -4402,7 +4610,9 @@ function suiteFavoriteDefaults(A) {
   A.num("T78 ... so only Voitto is staked (1.00)", 1, res.total);
   b5.rows.m23.odds = "4.00";
   b5.showExtras = true;
-  A.num("T78 revealing 2-3 adds the 25 % insurance share (1.25)", 1.25, computeMatch(st, b5).total);
+  A.num("T78 revealing 2-3 adds its 0.25 weight inside the 1.00 total", 1.00,
+    computeMatch(st, b5).total, 1e-9);
+  A.num("T78 ... the insurance row taking 0.20", 0.20, computeMatch(st, b5).lines.m23.stake);
   b5.showExtras = false;
 
   /* the live DOM: four default rows on Bo3, five on Bo5, one optional row */
@@ -4539,6 +4749,9 @@ function bookFixture(odds, mark, extraRow) {
   m.title = "Kassakortti - Testi";
   m.mode = "UNDERDOG";
   m.stakeMode = "RULES";
+  /* the other priced row is funded out of the card total too: a two-row card
+   * carries a 2.00 PANOS, so the tested row keeps its 1.00 share */
+  if (extraRow) { m.baseStake = "2.00"; }
   m.rows.win.odds = odds;
   m.rows.win.mark = mark;
   if (extraRow) { m.rows.m20.odds = "6.00"; }
@@ -4756,7 +4969,9 @@ function suitePlacedCard(A) {
     st.matches[0].rows.m20.odds = "";
     st.matches[0].placed = true;
     app.load(st);
-    A.str("T82 a card with four priced rows counts only those", "4.00 \u20AC",
+    /* the typed 5.00 is the card TOTAL: the four remaining rows split it
+     * (1.25 each), so the placed money is still the whole 5.00 */
+    A.str("T82 a card with four priced rows still places its 5.00 total", "5.00 \u20AC",
       domText(doc, "#kpiPlacedEur"));
     A.str("T82 ... over 4 of the 9 staked rows", "4 / 9", domText(doc, "#kpiPlaced"));
     A.num("T82 ... and the unpriced row holds no stake at all", 0,
@@ -4845,8 +5060,9 @@ function suitePlacedCard(A) {
  * row itself is never trusted again. */
 function suitePlacedLegacy(A) {
   var legacy, back, st, verbose, b64, day;
+  /* the day PANOS of the legacy row list: 5.00 over its five priced rows */
   legacy = {
-    v: 1, bs: "1.00", st: "0.05", m: [{
+    v: 1, bs: "5.00", st: "0.05", m: [{
       t: "Legacy A vs B", g: 1, md: "U", bs: "", sm: "R", ts: "", ex: 0, rs: "",
       r: [["2.00", "", 0, 1], ["3.00", "", 0, 0], ["3.50", "", 0, 0],
         ["4.00", "", 0, 0], ["2.10", "", 0, 0]]
@@ -4892,7 +5108,7 @@ function suitePlacedLegacy(A) {
     computeState(parseStateText(b64)).placedStake);
   /* the verbose (old autosave) shape carries row.placed objects */
   verbose = {
-    baseStake: "1.00",
+    baseStake: "3.00",
     matches: [{
       title: "Vanha vs Tila", target: 1, mode: "UNDERDOG",
       rows: {
@@ -5002,20 +5218,21 @@ function suitePlacedLock(A) {
     st.matches[0].fromBank = true;
     app.load(st);
     day = app.day();
-    A.num("T85 an unplaced bank card stakes 2 % of 100.00 (2.00)", 2, day.matches[0].lines.win.stake);
-    A.num("T85 ... 10.00 over its five rows", 10, day.matches[0].total);
+    A.num("T85 an unplaced bank card takes 2 % of 100.00 as its TOTAL (2.00)", 2,
+      day.matches[0].total, 1e-9);
+    A.num("T85 ... split over its five rows (0.40 each)", 0.40, day.matches[0].lines.win.stake);
     before = day.matches[0].lines.win.stake;
     fire(doc.querySelector('#matches .card[data-match="0"] [data-act="placed"]'), "click");
     day = app.day();
     card = doc.querySelector('#matches .card[data-match="0"]');
-    A.num("T85 ticking Pelattu keeps the card's own 2 % stake (2.00)", before,
+    A.num("T85 ticking Pelattu keeps the card's own 2 % share (0.40)", before,
       day.matches[0].lines.win.stake);
-    A.num("T85 ... so its card total stays 10.00", 10, day.matches[0].total);
-    A.num("T85 ... while the card reserves its 10.00", 10, day.openPlacedStake);
-    A.num("T85 ... and the free kassa drops to 90.00", 90, day.bankroll);
-    A.str("T85 ... which the header VAPAA KASSA input shows", "90.00", kpiVal());
+    A.num("T85 ... so its card total stays the 2.00", 2, day.matches[0].total, 1e-9);
+    A.num("T85 ... while the card reserves its 2.00", 2, day.openPlacedStake, 1e-9);
+    A.num("T85 ... and the free kassa drops to 98.00", 98, day.bankroll, 1e-9);
+    A.str("T85 ... which the header VAPAA KASSA input shows", "98.00", kpiVal());
     A.str("T85 ... with the reservation in the sub-line",
-      "alku 100.00 \u20AC \u00B7 netto 0.00 \u20AC \u00B7 peliss\u00E4 (avoin) 10.00 \u20AC",
+      "alku 100.00 \u20AC \u00B7 netto 0.00 \u20AC \u00B7 peliss\u00E4 (avoin) 2.00 \u20AC",
       domText(doc, "#kpiBankSub"));
     sum = domText(card, "[data-sum]");
     A.ok("T85 the placed card footer reads 'Pelattu'", sum.indexOf("Pelattu \u00B7") === 0, sum);
@@ -5024,16 +5241,16 @@ function suitePlacedLock(A) {
     /* a settled row of the same card still stakes from the pre-reservation kassa */
     fire(card.querySelector('[data-act="mark"][data-row="win"]'), "click");
     day = app.day();
-    A.num("T85 the settled row nets +5.04", 5.04, day.matches[0].realized.net);
-    A.num("T85 ... reserving the four open rows (8.40)", 8.40, day.openPlacedStake);
-    A.num("T85 ... so the free kassa is 96.64", 96.64, day.bankroll);
-    A.num("T85 the per-row stake stays 2 % of the pre-reservation kassa (2.10)", 2.10,
+    A.num("T85 the settled row nets +0.96 (0.40 x 3.40 - 0.40)", 0.96, day.matches[0].realized.net);
+    A.num("T85 ... reserving the four open rows (1.60)", 1.60, day.openPlacedStake, 1e-9);
+    A.num("T85 ... so the free kassa is 99.36", 99.36, day.bankroll, 1e-9);
+    A.num("T85 the per-row share stays 2 % of the pre-reservation total (0.40)", 0.40,
       day.matches[0].lines.win.stake);
-    A.num("T85 ... i.e. bankStakeOf(free kassa + own reservation)", 2.10,
+    A.num("T85 ... i.e. the card total is bankStakeOf(free kassa + own reservation)", 2.00,
       bankStakeOf(app.state(), r2(day.bankroll + day.openPlacedStake)), 1e-9);
-    A.str("T85 the header follows the settled row", "96.64", kpiVal());
+    A.str("T85 the header follows the settled row", "99.36", kpiVal());
     A.str("T85 ... with the net and the reservation",
-      "alku 100.00 \u20AC \u00B7 netto +5.04 \u20AC \u00B7 peliss\u00E4 (avoin) 8.40 \u20AC",
+      "alku 100.00 \u20AC \u00B7 netto +0.96 \u20AC \u00B7 peliss\u00E4 (avoin) 1.60 \u20AC",
       domText(doc, "#kpiBankSub"));
   } catch (e) {
     A.ok("T85 the placed-lock suite ran end to end", false, e && e.message ? e.message : String(e));
@@ -5064,7 +5281,7 @@ function suiteStakeDefault(A) {
     stakeModeOf(importState(JSON.parse(JSON.stringify(payload))).matches[0]));
   /* an old tennis-single:v1 autosave keeps its own engine */
   legacy = {
-    v: 1, bs: "1.00", st: "0.05", ms: "0.10", sb: "100.00", sp: "2.00",
+    v: 1, bs: "5.00", st: "0.05", ms: "0.10", sb: "100.00", sp: "2.00",
     m: [{
       t: "Vanha vs Tila", g: 1, md: "U", bs: "", sm: "R", ts: "", ex: 0, fb: 0, pl: 1, rs: "",
       r: [["3.40", "", 0, 0], ["6.00", "", 0, 0], ["6.50", "", 0, 0], ["4.20", "", 0, 0], ["2.10", "", 0, 0]]
@@ -5096,27 +5313,99 @@ function suiteLadderGate(A) {
   A.num("T87 the 2-0 band is inclusive at its lower edge", 50, ladderPct(ladder, "m20", 2.00));
   A.num("T87 ... and at its upper edge", 50, ladderPct(ladder, "m20", 2.99));
   st.baseStake = "10.00";
+  /* the card PANOS (the match total) overrides the day default */
+  m.baseStake = "10.00";
   m.rows.win.odds = "1.45"; m.rows.m20.odds = "2.60"; m.rows.m21.odds = "4.00";
-  A.num("T87 a 2-1 @ 4.00 stakes the 30 % band (3.00)", 3, mkStake(st, m, "m21"));
+  res = computeMatch(st, m);
+  A.num("T87 a 2-1 @ 4.00 takes the 30 % band weight (0.30)", 0.3, res.rules.weights.m21);
+  A.num("T87 ... so the 10.00 splits 5.55 / 2.80 / 1.65", 1.65, res.lines.m21.stake);
+  A.num("T87 ... and the card total stays the typed 10.00", 10, res.total, 1e-9);
   m.rows.m21.odds = "3.99";
-  A.zero("T87 ... while 3.99 stakes nothing", mkStake(st, m, "m21"));
+  A.zero("T87 ... while 3.99 weighs nothing", rulesWeight(st, m, "m21", 3.99));
+  A.zero("T87 ... and takes no stake at all", mkStake(st, m, "m21"));
   m.rows.m21.odds = "4.00";
   A.num("T87 the insurance share is a named constant (25 %)", 25, C.EXTRA_PCT);
   m.showExtras = true;
   m.rows.m12.odds = "6.00";
   res = computeMatch(st, m);
-  A.num("T87 the opened 1-2 insurance row takes 25 % of the base (2.50)", 2.50,
-    res.lines.m12.stake);
-  A.ok("T87 ... never the full 10.00 flat base", res.lines.m12.stake < 10, res.lines.m12.stake);
-  A.num("T87 ... so the ladder + insurance card stakes 20.50", 20.50, res.total);
+  A.num("T87 the opened 1-2 insurance row weighs a quarter of Voitto (0.25)", 0.25,
+    res.rules.weights.m12);
+  A.num("T87 ... and takes 1.20 of the 10.00 total", 1.20, res.lines.m12.stake);
+  A.ok("T87 ... never a full 10.00 flat stake", res.lines.m12.stake < 10, res.lines.m12.stake);
+  A.num("T87 ... so the ladder + insurance card still stakes exactly 10.00", 10.00,
+    res.total, 1e-9);
   m.rows.m12.manual = true;
   m.rows.m12.stake = "1.00";
   A.num("T87 a hand-typed insurance stake wins (1.00)", 1, mkStake(st, m, "m12"));
+  A.num("T87 ... and the other 9.00 of the total is re-split", 9.00,
+    computeMatch(st, m).rules.pool, 1e-9);
   m.rows.m12.manual = false; m.rows.m12.stake = "";
   m.format = "bo5"; m.showExtras = true;
   m.rows.m30.odds = "2.10"; m.rows.m31.odds = "3.40"; m.rows.m32.odds = "6.00";
   m.rows.m23.odds = "5.00"; m.rows.o35.odds = "";
-  A.num("T87 the Bo5 2-3 insurance row takes the same 25 % (2.50)", 2.50, mkStake(st, m, "m23"));
+  A.num("T87 the Bo5 2-3 insurance row weighs the same 0.25", 0.25,
+    rulesWeight(st, m, "m23", 5.00));
+  A.num("T87 ... taking 1.05 of the Bo5 10.00", 1.05, mkStake(st, m, "m23"));
+}
+
+/* ---- T88: the RULES total pool (weights, Kassasta 2 %, manual rows) ----- */
+/* The brief: the typed PANOS EUR (e.g. 2.45 EUR at Kassasta 2 %) is the TARGET
+ * TOTAL of the match - not the base stake of one row. Every active row takes
+ * targetPool * (weight / sumWeights) and the hand-typed rows leave the pool. */
+function suiteRulesTotal(A) {
+  var st = blankState(), m = st.matches[0], res;
+  /* a Kassasta card: 2 % of the 100.00 kassa = a 2.00 match total */
+  st.baseStake = "1.00";
+  m.stakeMode = "RULES";
+  m.fromBank = true;
+  m.rows.win.odds = "3.40"; m.rows.m20.odds = "6.00"; m.rows.m21.odds = "6.50";
+  m.rows.m12.odds = "4.20"; m.rows.o25.odds = "2.10";
+  res = computeMatch(st, m);
+  A.num("T88 a Kassasta 2 % card carries the 2.00 kassa share as its TOTAL", 2,
+    res.rules.target, 1e-9);
+  A.num("T88 ... split evenly over its five rows (0.40 each)", 0.40, res.lines.win.stake);
+  A.num("T88 ... so the card total is the 2.00 (never 5 x 2.00)", 2, res.total, 1e-9);
+  A.num("T88 ... and every share is a whole 0.05 step", 5,
+    ROWS_BO3.filter(function (k) { return isStepValue(res.lines[k].stake, 0.05); }).length);
+  /* the brief's favourite example: a 2.45 total over weights 1.00 / 0.50 / 0.30 */
+  st = blankState();
+  st.baseStake = "2.45";
+  m = st.matches[0];
+  m.mode = "FAVORITE";
+  m.stakeMode = "RULES";
+  m.rows.win.odds = "1.45"; m.rows.m20.odds = "2.60"; m.rows.m21.odds = "4.40";
+  m.rows.o25.odds = "2.20";
+  res = computeMatch(st, m);
+  A.num("T88 the favourite weights are 1.00 + 0.50 + 0.30", 1.8, res.rules.sumWeights, 1e-9);
+  A.num("T88 a 2.45 total splits Voitto 1.35", 1.35, res.lines.win.stake);
+  A.num("T88 ... 2-0 0.70", 0.70, res.lines.m20.stake);
+  A.num("T88 ... and 2-1 0.40", 0.40, res.lines.m21.stake);
+  A.zero("T88 ... while the over row weighs nothing", res.lines.o25.stake);
+  A.num("T88 ... so the card realises the 2.45 total", 2.45, res.total, 1e-9);
+  m.rows.m20.manual = true;
+  m.rows.m20.stake = "1.00";
+  res = computeMatch(st, m);
+  A.num("T88 a hand-typed 1.00 on 2-0 is taken out of the pool (1.45)", 1.45,
+    res.rules.pool, 1e-9);
+  A.num("T88 ... the rest splits Voitto 1.10", 1.10, res.lines.win.stake);
+  A.num("T88 ... and 2-1 0.35", 0.35, res.lines.m21.stake);
+  A.num("T88 ... so the card total stays the typed 2.45", 2.45, res.total, 1e-9);
+  /* a pool that cannot fund every row at the floor keeps the plain rounding */
+  st = blankState();
+  st.baseStake = "0.20";
+  st.minStake = "0.10";
+  m = st.matches[0];
+  m.stakeMode = "RULES";
+  m.rows.win.odds = "3.40"; m.rows.m20.odds = "6.00"; m.rows.m21.odds = "6.50";
+  m.rows.m12.odds = "4.20"; m.rows.o25.odds = "2.10";
+  res = computeMatch(st, m);
+  A.ok("T88 a 0.20 pool cannot fund five 0.10 rows", res.rules.warnings.indexOf("mininfeasible") >= 0,
+    res.rules.warnings.join("|"));
+  A.num("T88 ... so every row keeps its natural 0.05", 0.05, res.lines.win.stake);
+  A.num("T88 ... and the total is their real sum (0.25)", 0.25, res.total, 1e-9);
+  A.zero("T88 a row at 1.00 carries no weight (the 1.01 gate)", rulesWeight(st, m, "win", 1.00));
+  A.num("T88 ... while 1.01 is playable", 1, rulesWeight(st, m, "win", 1.01));
+  A.num("T88 a hidden row (weight 0) never takes a share", 0, rulesWeight(st, m, "m30", 2.10));
 }
 
 /* ---- 7. THE APPLICATION ------------------------------------------------ */
@@ -5220,6 +5509,37 @@ var App = (function () {
       txt += " \u00B7 <b>varoitus:</b> tasattu tuotto j\u00E4\u00E4 alle panoksen";
     }
     if (plan.manualOverride) { txt += " \u00B7 manuaalinen rivi rikkoo tasauksen"; }
+    return txt;
+  }
+  /* the RULES readout: the typed PANOS EUR is the TOTAL of the match, split
+   * over the active rows - the line spells that out and reports the realised
+   * figure (a hand-typed row is taken out of the pool first) */
+  function rulesText(plan, m) {
+    var n = plan.entries.length, i, txt, parts = [], w = plan.warnings || [];
+    txt = "<b>Panos &euro; = ottelun kokonaispanos</b> " + money(plan.target);
+    if (!n) {
+      return txt + " &middot; sy&ouml;t&auml; kerroin v&auml;hint&auml;&auml;n yhdelle riville.";
+    }
+    if (m.mode === "FAVORITE") {
+      for (i = 0; i < n && i < 5; i++) {
+        parts.push(labelOf(m, plan.entries[i].key) + " "
+          + String(Math.round(plan.entries[i].weight * 100) / 100));
+      }
+      txt += " &middot; painot: " + parts.join(", ");
+    } else {
+      txt += " &middot; jaetaan " + n + " aktiiviselle riville tasan";
+    }
+    txt += " &middot; panos " + money(plan.staked);
+    if (plan.rounding) { txt += " (tavoite " + money(plan.target) + ")"; }
+    if (plan.manualStake > 0) {
+      txt += " &middot; k&auml;sin " + money(plan.manualStake) + " pois potista";
+    }
+    if (w.indexOf("mininfeasible") >= 0) { txt += " &middot; minimipanos ei mahdu Panokseen"; }
+    for (i = 0; i < w.length; i++) {
+      if (w[i].indexOf("minlift:") === 0) {
+        txt += " &middot; minimipanos: " + labelOf(m, w[i].slice(8));
+      }
+    }
     return txt;
   }
   /* the realised line of a card: only the rows the user has ticked count */
@@ -5348,7 +5668,7 @@ var App = (function () {
           + fixed2(parseStake(state.baseStake)) + '" value="'
           + esc(m.fromBank ? fixed2(res.base) : m.baseStake)
           + '"' + (m.fromBank ? " readonly" : "")
-          + ' aria-label="Ottelun peruspanos" /></label>')
+          + ' aria-label="Ottelun kokonaispanos (jaetaan aktiivisille riveille)" /></label>')
       + bankBtnHtml(m, i, res)
       + "</div>"
       + (m.mode === "FAVORITE"
@@ -5359,6 +5679,9 @@ var App = (function () {
         : "")
       + "</div>"
       + '<div class="planline" data-plan' + (stakeModeOf(m) === "OPTIMAL" ? "" : " hidden") + "></div>"
+      /* the RULES readout: PANOS EUR is the TOTAL of the match, split over the
+       * active rows - it says so in words, next to the realised figure */
+      + '<div class="planline" data-rules' + (stakeModeOf(m) === "OPTIMAL" ? " hidden" : "") + "></div>"
       + '<div class="mkt"><div class="mk mk-h"><span class="mk-l">Markkina</span><span>Kerroin</span>'
       + "<span>Panos</span><span></span><span>Tulos</span></div>";
     for (j = 0; j < C.ROWS.length; j++) { html += rowHtml(m, i, C.ROWS[j]); }
@@ -5485,6 +5808,18 @@ var App = (function () {
           el.hidden = false;
           el.className = "planline" + planTone(res.plan);
           el.innerHTML = planText(res.plan, m);
+        } else {
+          el.hidden = true;
+          el.className = "planline";
+          el.textContent = "";
+        }
+      }
+      el = card.querySelector("[data-rules]");
+      if (el) {
+        if (res.stakeMode === "RULES" && res.rules) {
+          el.hidden = false;
+          el.className = "planline" + (res.rules.warnings.length ? " warn" : "");
+          el.innerHTML = rulesText(res.rules, m);
         } else {
           el.hidden = true;
           el.className = "planline";
@@ -5797,7 +6132,7 @@ var App = (function () {
       persist(true);
       setStatus(m.mode === "FAVORITE"
         ? "pelitapa: suosikki (kerroinportaat)"
-        : "pelitapa: altavastaaja (tasapanos)");
+        : "pelitapa: altavastaaja (tasajako)");
     } else if (act === "format") {
       /* the match format: Bo3 (Best of 3) or Bo5 (Best of 5) */
       m.format = btn.getAttribute("data-v") === "bo5" ? "bo5" : "bo3";
@@ -5818,7 +6153,7 @@ var App = (function () {
       persist(true);
       setStatus(m.stakeMode === "OPTIMAL"
         ? "panostustapa: optimaalinen (dutching)"
-        : "panostustapa: s\u00E4\u00E4nt\u00F6pohjainen");
+        : "panostustapa: s\u00E4\u00E4nt\u00F6pohjainen (panos jaetaan ottelun riveille)");
     } else if (act === "bank") {
       /* the card stake follows the live kassa (kassa x stakePct %) */
       m.fromBank = !m.fromBank;
@@ -6274,6 +6609,8 @@ window.TS = {
   autoStake: autoStake,
   stakeOf: stakeOf,
   stakeModeOf: stakeModeOf,
+  rulesWeight: rulesWeight,
+  rulesPlan: rulesPlan,
   ladderPct: ladderPct,
   roundStake: roundStake,
   visibleRows: visibleRows,
